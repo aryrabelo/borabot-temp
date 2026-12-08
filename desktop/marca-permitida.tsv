@@ -3,7 +3,7 @@
 # diferente, o aplicar.sh falha: o upstream mudou e a decisão precisa ser revista.
 # arquivo	vezes	motivo
 apps/desktop/src-tauri/capabilities/main.json	1	description da capability: não aparece para ninguém
-apps/desktop/src-tauri/capabilities/welcome.json	2	description da capability: não aparece para ninguém
+apps/desktop/src-tauri/capabilities/app.json	2	description da capability: não aparece para ninguém
 apps/desktop/src-tauri/src/bench.rs	1	eprintln do modo de medição (stderr, só com a flag de bench)
 apps/desktop/src-tauri/src/lib.rs	1	expect do builder do Tauri: só num crash ao abrir
 apps/desktop/src-tauri/src/local_server.rs	5	"Rodar neste computador", que o build não leva (sem tauri.native.conf.json): .env, diagnóstico e pasta apagada do servidor local

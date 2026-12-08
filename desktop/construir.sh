@@ -95,22 +95,29 @@ sidecars() {
 
 # 2. Build. Sem o tauri.native.conf.json: o app não leva o servidor ("Rodar neste computador" não aparece).
 #    Sem identidade, o tauri.adhoc.conf.json do upstream (sem hardened runtime, que com assinatura ad hoc impede o
-#    processo de conteúdo do WebKit de subir) e nenhuma APPLE_* no ambiente.
+#    processo de conteúdo do WebKit de subir) e nenhuma APPLE_* no ambiente. Em todos, a chave do updater
+#    (TAURI_SIGNING_PRIVATE_KEY, sem senha) só no env do filho, pelo ops: o tauri assina o .app.tar.gz com ela.
+CHAVE_UPDATER=(chat-bora-bot-desktop-tauri-signing-private-key --as TAURI_SIGNING_PRIVATE_KEY)
 empacotar() {
+  # shellcheck disable=SC2016 # expandido no bash filho, onde a chave e o id existem
   if [[ $ASSINATURA == adhoc ]]; then
-    (cd "$D" && env -u APPLE_SIGNING_IDENTITY bun run tauri build --target "$ALVO" --bundles app,dmg \
-      --config src-tauri/tauri.adhoc.conf.json)
+    ops exec "${CHAVE_UPDATER[@]}" -- bash -c '
+      unset APPLE_SIGNING_IDENTITY; export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=
+      cd "$1" && bun run tauri build --target "$2" --bundles app,dmg --config src-tauri/tauri.adhoc.conf.json
+    ' _ "$D" "$ALVO"
   elif ((NOTARIZAR)); then
     # O id e o issuer só existem no env do filho; o .p8 é o arquivo local da mesma chave.
-    # shellcheck disable=SC2016 # expandido no bash filho, onde o id existe
     APPLE_SIGNING_IDENTITY=$IDENTIDADE ops exec borabot-desktop-apple-api-key --as APPLE_API_KEY \
-      borabot-desktop-apple-api-issuer --as APPLE_API_ISSUER -- bash -c '
-        export APPLE_API_KEY_PATH="$HOME/.private_keys/AuthKey_${APPLE_API_KEY}.p8"
+      borabot-desktop-apple-api-issuer --as APPLE_API_ISSUER "${CHAVE_UPDATER[@]}" -- bash -c '
+        export APPLE_API_KEY_PATH="$HOME/.private_keys/AuthKey_${APPLE_API_KEY}.p8" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=
         [[ -f $APPLE_API_KEY_PATH ]] || { echo "construir.sh: FAIL: falta o .p8 da chave em ~/.private_keys" >&2; exit 1; }
         cd "$1" && bun run tauri build --target "$2" --bundles app,dmg
       ' _ "$D" "$ALVO"
   else
-    (cd "$D" && APPLE_SIGNING_IDENTITY=$IDENTIDADE bun run tauri build --target "$ALVO" --bundles app,dmg)
+    APPLE_SIGNING_IDENTITY=$IDENTIDADE ops exec "${CHAVE_UPDATER[@]}" -- bash -c '
+      export TAURI_SIGNING_PRIVATE_KEY_PASSWORD=
+      cd "$1" && bun run tauri build --target "$2" --bundles app,dmg
+    ' _ "$D" "$ALVO"
   fi
 }
 
@@ -124,6 +131,14 @@ PACOTE="$CARGO_TARGET_DIR/$ALVO/release/bundle"
 APP="$PACOTE/macos/$NOME.app"
 [[ -d $APP ]] || falha "não achei $APP"
 DMG=$(ls "$PACOTE"/dmg/*.dmg)
+# O pacote do updater e a assinatura minisign dele (createUpdaterArtifacts). O id da chave (bytes 3 a 10 da linha
+# em base64 do minisign) do .sig tem de ser o da chave pública que o app embute.
+TGZ="$PACOTE/macos/$NOME.app.tar.gz"
+[[ -s $TGZ && -s $TGZ.sig ]] || falha "não achei o pacote do updater assinado ($TGZ e .sig)"
+id_minisign() { base64 -d | sed -n 2p | base64 -d | head -c 10 | tail -c 8 | od -An -tx1 | tr -d ' \n'; }
+ID_SIG=$(id_minisign <"$TGZ.sig")
+ID_APP=$(jq -r '.plugins.updater.pubkey' "$D/src-tauri/tauri.conf.json" | id_minisign)
+[[ -n $ID_APP && $ID_SIG == "$ID_APP" ]] || falha "o .sig do updater é da chave $ID_SIG, o app confia na $ID_APP"
 [[ $(defaults read "$APP/Contents/Info.plist" CFBundleIdentifier) == "$APP_ID" ]] || falha "CFBundleIdentifier não é $APP_ID"
 EXEC="$APP/Contents/MacOS/$(defaults read "$APP/Contents/Info.plist" CFBundleExecutable)"
 [[ $(lipo -archs "$EXEC") == "x86_64 arm64" ]] || falha "o executável não é universal: $(lipo -archs "$EXEC")"
@@ -166,16 +181,20 @@ SOBRA=$(grep -E 'app\.agentes\.chat|chat\.agentes\.desktop|telemetry\.agentes\.c
 [[ -z $SOBRA ]] || falha "o executável cita o agentes.chat:"$'\n'"$SOBRA"
 grep -qF "$SERVIDOR" "$TEXTOS_EXEC" || falha "o executável não cita $SERVIDOR"
 
-# 4. O .dmg para o scratch (descartável), com o que o assinou.
+# 4. Para o scratch (descartável), com os nomes que o servidor lê numa release desktop-v<versão>
+#    (apps/server/src/routes/desktop.ts, desktopAssets): o .dmg e o .sha256 dele, o pacote do updater e o .sig.
 SAIDA=${BORABOT_DESKTOP_SAIDA:-$HOME/Sites/temp-files/$(date +%Y%m%d-%H%M%S)-app-mac-teste}
 mkdir -p "$SAIDA"
 touch "$SAIDA/.descartavel"
-cp "$DMG" "$SAIDA/"
+BASE="agentes_${VERSAO}_universal"
+cp "$DMG" "$SAIDA/$BASE.dmg"
+cp "$TGZ" "$SAIDA/$BASE.app.tar.gz"
+cp "$TGZ.sig" "$SAIDA/$BASE.app.tar.gz.sig"
 {
   echo "servidor: $SERVIDOR"
   echo "versão: $VERSAO ($APP_ID, $(lipo -archs "$EXEC"))"
   grep -E '^(Identifier|TeamIdentifier|Authority=Developer ID Application|Signature)' <<<"$ASSINADO"
   if ((NOTARIZAR)); then spctl -a -vv -t exec "$APP" 2>&1; spctl -a -vv -t install "$DMG" 2>&1; fi
 } >"$SAIDA/assinatura.txt"
-(cd "$SAIDA" && shasum -a 256 "$(basename "$DMG")" >"$(basename "$DMG").sha256")
-echo "PASS $SAIDA/$(basename "$DMG") ($ASSINATURA, notarizado: $NOTARIZAR, servidor $SERVIDOR)"
+(cd "$SAIDA" && shasum -a 256 "$BASE.dmg" >"$BASE.dmg.sha256")
+echo "PASS $SAIDA/$BASE.dmg ($ASSINATURA, notarizado: $NOTARIZAR, servidor $SERVIDOR)"

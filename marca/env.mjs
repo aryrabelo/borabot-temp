@@ -1,0 +1,165 @@
+// Checagem de env do serviço `agentes` em deploy/chatbora.yaml (plano §2.7 e §3b): o servidor não chama
+// `*.agentes.chat` nem manda e-mail em nome do agentes.chat.
+//
+//   node marca/env.mjs [--yaml deploy/chatbora.yaml]
+//
+// Também roda em Bun, sem dependências npm. Lê só o yaml versionado, nunca o .env: as variáveis daqui são literais no
+// yaml, e um `${VAR}` vindo do .env não é aceito no lugar delas.
+//
+// Reprova (código 1, uma linha por falha) se:
+// - faltar uma das variáveis de ESPERADO, ou o valor dela for outro;
+// - EMAIL_FROM faltar, citar "agentes" ou não for `Nome <endereço@app.bora.bot>`;
+// - algum valor de env casar com os padrões da varredura (marca/varredura.mjs, PADROES e PADROES_EXATOS). "agentes"
+//   sozinho é o usuário e o banco do Postgres (DATABASE_URL) e não conta;
+// - uma variável aparecer duas vezes, ou o bloco `environment` do serviço não for um mapa `NOME: valor`;
+// - OUTBOUND_ALLOW_HOSTS não for só HOST_MAGPIE (a lista libera o nome em qualquer porta), ou o `extra_hosts` do serviço
+//   não for só `HOST_MAGPIE:${MAGPIE_BORA_IP:?}`;
+// - aparecer uma de REDE_ABERTA: o workspace de um cliente alcançaria a rede do servidor.
+import { readFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { PADROES, PADROES_EXATOS } from './varredura.mjs';
+
+// Nome, valor esperado e o que o valor desliga (packages/config/src/schema.ts da v0.1.18; os mesmos da v0.1.14).
+export const ESPERADO = [
+  ['TELEMETRY', 'off', 'relatório diário de uso para telemetry.agentes.chat (TELEMETRY_URL)'],
+  ['PROBLEM_REPORT_URL', 'off', 'o "Enviar relatório" para telemetry.agentes.chat; o botão só copia'],
+  ['FEEDBACK_RELAY', 'false', 'o formulário de feedback para app.agentes.chat (FEEDBACK_URL)'],
+  ['FEEDBACK_INBOX', 'false', 'a rota /api/feedback/inbox (só existe no Cloud deles)'],
+  ['PUSH_SENDER', 'off', 'o push do app de celular pelo relay app.agentes.chat (PUSH_RELAY_URL)'],
+  // Sem ALLOW_SIGNUP=true o default liga o endpoint de modelo na rede do servidor (allowsPrivateEndpoints, v0.1.20).
+  ['MODEL_ENDPOINTS_PRIVATE', 'false', 'o endpoint de modelo próprio de um workspace na rede do servidor e por http'],
+];
+export const DOMINIO_EMAIL = 'app.bora.bot';
+// O nó da tailnet que só expõe o gateway da Magpie (decisão do Ary, 2026-12-02), e o extra_hosts que o resolve: o DNS
+// do Docker no contêiner não resolve a tailnet. Na fonte pública o nome da tailnet vai como marcador.
+export const HOST_MAGPIE = 'magpie-bora.<tailnet>.ts.net';
+const EXTRA_HOST = `${HOST_MAGPIE}:\${MAGPIE_BORA_IP:?}`;
+const REDE_ABERTA = ['OUTBOUND_ALLOW_CIDRS', 'HOST_COMPUTER_TOKEN'];
+export const YAML_PADRAO = join(dirname(fileURLToPath(import.meta.url)), '..', 'deploy', 'chatbora.yaml');
+const SERVICO = 'agentes';
+const PROIBIDOS = [new RegExp(PADROES.join('|'), 'i'), new RegExp(PADROES_EXATOS.join('|'))];
+
+function valorYaml(bruto) {
+  if (bruto.startsWith('"')) return JSON.parse(bruto);
+  if (bruto.startsWith("'")) return bruto.slice(1, -1).replaceAll("''", "'");
+  return bruto.replace(/\s+#.*$/, '');
+}
+
+// O mapa `environment` de services.<SERVICO> como [nome, valor, linha], só no recuo que o chatbora.yaml usa
+// (2 espaços por nível). Qualquer outra forma vira falha: a checagem não adivinha.
+export function lerEnv(texto) {
+  const linhas = texto.split('\n');
+  const env = [];
+  const falhas = [];
+  let nivel = 0;
+  let achou = false;
+  for (let i = 0; i < linhas.length; i++) {
+    const linha = linhas[i];
+    if (!linha.trim() || linha.trim().startsWith('#')) continue;
+    const recuo = linha.length - linha.trimStart().length;
+    if (nivel === 0 && linha === 'services:') nivel = 1;
+    else if (nivel === 1 && recuo === 0) nivel = 0;
+    else if (nivel === 1 && linha === `  ${SERVICO}:`) nivel = 2;
+    else if (nivel === 2 && recuo <= 2) nivel = 1;
+    else if (nivel === 2 && linha === '    environment:') { nivel = 3; achou = true; }
+    else if (nivel === 3 && recuo <= 4) break;
+    else if (nivel === 3) {
+      const par = /^ {6}([A-Z][A-Z0-9_]*): (.+)$/.exec(linha);
+      if (!par) { falhas.push(`linha ${i + 1}: esperado "NOME: valor" em environment: ${linha.trim()}`); continue; }
+      try {
+        env.push([par[1], valorYaml(par[2].trim()), i + 1]);
+      } catch {
+        falhas.push(`linha ${i + 1}: valor entre aspas inválido em ${par[1]}`);
+      }
+    }
+  }
+  if (!achou) falhas.push(`services.${SERVICO}.environment não encontrado`);
+  return { env, falhas };
+}
+
+// A lista `extra_hosts` de services.<SERVICO> (itens `- valor` no recuo 6), ou null sem o bloco.
+export function lerExtraHosts(texto) {
+  const linhas = texto.split('\n');
+  let nivel = 0;
+  let lista = null;
+  for (const linha of linhas) {
+    if (!linha.trim() || linha.trim().startsWith('#')) continue;
+    const recuo = linha.length - linha.trimStart().length;
+    if (nivel === 0 && linha === 'services:') nivel = 1;
+    else if (nivel === 1 && recuo === 0) nivel = 0;
+    else if (nivel === 1 && linha === `  ${SERVICO}:`) nivel = 2;
+    else if (nivel === 2 && recuo <= 2) nivel = 1;
+    else if (nivel === 2 && linha === '    extra_hosts:') { nivel = 3; lista = []; }
+    else if (nivel === 3 && recuo <= 4) break;
+    else if (nivel === 3) lista.push(/^ {6}- (.+)$/.test(linha) ? valorYaml(linha.trim().slice(2).trim()) : linha.trim());
+  }
+  return lista;
+}
+
+export function conferirEnv(texto) {
+  const { env, falhas } = lerEnv(texto);
+  const valores = new Map();
+  for (const [nome, valor, linha] of env) {
+    if (valores.has(nome)) falhas.push(`linha ${linha}: ${nome} repetida`);
+    valores.set(nome, valor);
+    if (PROIBIDOS.some((padrao) => padrao.test(valor))) falhas.push(`linha ${linha}: ${nome} cita o agentes.chat: ${valor}`);
+  }
+  for (const [nome, esperado, desliga] of ESPERADO) {
+    const valor = valores.get(nome);
+    if (valor === undefined) falhas.push(`falta ${nome}=${esperado} (desliga ${desliga})`);
+    else if (valor !== esperado) falhas.push(`${nome}=${valor}, esperado ${esperado} (desliga ${desliga})`);
+  }
+  const de = valores.get('EMAIL_FROM');
+  const formato = new RegExp(`^[^<>@]+ <[^<>@\\s]+@${DOMINIO_EMAIL.replaceAll('.', '\\.')}>$`);
+  if (de === undefined) falhas.push(`falta EMAIL_FROM (sem ela o remetente é "agentes.chat <ping@HOST>")`);
+  else if (/agentes/i.test(de)) falhas.push(`EMAIL_FROM cita "agentes": ${de}`);
+  else if (!formato.test(de)) falhas.push(`EMAIL_FROM fora do formato "Nome <endereço@${DOMINIO_EMAIL}>": ${de}`);
+  const permitidos = valores.get('OUTBOUND_ALLOW_HOSTS');
+  if (permitidos === undefined) falhas.push(`falta OUTBOUND_ALLOW_HOSTS=${HOST_MAGPIE} (a Magpie dos workspaces do Ary)`);
+  else if (permitidos !== HOST_MAGPIE) falhas.push(`OUTBOUND_ALLOW_HOSTS=${permitidos}, esperado só ${HOST_MAGPIE} (a lista libera cada nome em qualquer porta)`);
+  for (const nome of REDE_ABERTA) if (valores.has(nome)) falhas.push(`${nome} abre a rede do servidor a qualquer workspace; tire do yaml`);
+  const extra = lerExtraHosts(texto);
+  if (extra === null) falhas.push(`falta extra_hosts com "${EXTRA_HOST}" em services.${SERVICO}`);
+  else if (extra.length !== 1 || extra[0] !== EXTRA_HOST) falhas.push(`extra_hosts de services.${SERVICO}: ${extra.join(', ')}, esperado só "${EXTRA_HOST}"`);
+  return { ok: falhas.length === 0, variaveis: env.length, falhas };
+}
+
+function uso(mensagem) {
+  return `${mensagem ? `${mensagem}\n` : ''}uso: node marca/env.mjs [--yaml deploy/chatbora.yaml]`;
+}
+
+export function lerArgumentos(argv) {
+  if (argv.length === 0) return { yaml: YAML_PADRAO };
+  if (argv[0] !== '--yaml') throw new Error(uso(`argumento desconhecido ${argv[0]}`));
+  if (argv[1] === undefined || argv[1].startsWith('--')) throw new Error(uso('--yaml sem valor'));
+  if (argv.length > 2) throw new Error(uso(`argumento desconhecido ${argv[2]}`));
+  return { yaml: argv[1] };
+}
+
+async function principal(argv) {
+  let opcoes;
+  try {
+    opcoes = lerArgumentos(argv);
+  } catch (erro) {
+    console.error(erro.message);
+    return 2;
+  }
+  try {
+    const relatorio = conferirEnv(await readFile(opcoes.yaml, 'utf8'));
+    if (!relatorio.ok) {
+      console.log(relatorio.falhas.join('\n'));
+      console.error(`env: FALHOU, ${relatorio.falhas.length} falhas em ${opcoes.yaml}`);
+      return 1;
+    }
+    console.log(`env: OK, ${relatorio.variaveis} variáveis de services.${SERVICO} em ${opcoes.yaml}`);
+    return 0;
+  } catch (erro) {
+    console.error(`env: FALHA ${erro.message}`);
+    return 1;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  process.exitCode = await principal(process.argv.slice(2));
+}

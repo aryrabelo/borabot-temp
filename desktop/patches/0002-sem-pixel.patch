@@ -1,3 +1,5 @@
+diff --git a/apps/desktop/src/ui/bits.tsx b/apps/desktop/src/ui/bits.tsx
+index d1afc23..68b030b 100644
 --- a/apps/desktop/src/ui/bits.tsx
 +++ b/apps/desktop/src/ui/bits.tsx
 @@ -6,7 +6,6 @@ import {

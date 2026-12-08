@@ -154,7 +154,7 @@ html:root,
   background: var(--bora-side);
   color: var(--bora-side-ink);
 }
-.sidebar:not([data-rail="true"]) :is(.sidebar__item, .sidebar__jump) {
+.sidebar:not([data-rail="true"]) .sidebar__item {
   min-height: 30px;
   font-size: 15px;
   border-radius: 6px;
@@ -170,22 +170,6 @@ html:root,
   height: 20px;
   border-radius: 5px;
   font-size: 10px;
-}
-/* O papel do agente na mesma linha do nome, discreto e cortado: uma linha por item. */
-.sidebar:not([data-rail="true"]) .sidebar__item-text:has(> .sidebar__item-role) {
-  flex-direction: row;
-  align-items: baseline;
-  gap: 6px;
-}
-.sidebar:not([data-rail="true"]) .sidebar__item-role,
-.sidebar:not([data-rail="true"]) .sidebar__item-role.ac-tag {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  background: none;
-  color: var(--bora-side-faint);
-  font-size: 12.5px;
-  font-weight: 400;
 }
 .sidebar .sidebar__item[data-kind="channel"] .sidebar__item-label,
 .sidebar .sidebar__item .sidebar__item-label {
@@ -206,7 +190,7 @@ html:root,
   color: #ffffff;
   font-weight: 400;
 }
-.sidebar .sidebar__item[data-status="active"] :is(.sidebar__item-label, .sidebar__item-role, .sidebar__item-meta, .sidebar__channel-icon, .ac-icon) {
+.sidebar .sidebar__item[data-status="active"] :is(.sidebar__item-label, .sidebar__item-meta, .sidebar__channel-icon, .ac-icon) {
   color: #ffffff;
   opacity: 1;
 }
@@ -359,7 +343,6 @@ html:root .ac-sky {
 .ac-run-lane,
 .ac-month-runs,
 .ac-crit-pixels,
-.ac-work-sweep,
 .ac-plan-strip canvas {
   image-rendering: auto;
   border-radius: 3px;

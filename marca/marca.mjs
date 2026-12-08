@@ -77,6 +77,8 @@ export const NOME_UPSTREAM = 'agentes.chat';
 export const IDIOMA_PADRAO = 'pt-BR';
 export const COR_UPSTREAM = { agent: '#0063d1', agent2: '#3d8bff', soft: '#e3eefd' };
 export const PASTA_ICONES = fileURLToPath(new URL('./icones/', import.meta.url));
+// Ícones dos conectores que a marca acrescenta (os presets novos de SERVIDOR), servidos em /connectors/<arquivo>.
+export const PASTA_CONECTORES = fileURLToPath(new URL('./conectores/', import.meta.url));
 const WEB = join('apps', 'web', 'dist');
 const EMAIL = join('packages', 'engine', 'src', 'email');
 // Onde ficam as cópias dos arquivos do servidor, dentro do destino, e a raiz do app na imagem.
@@ -395,19 +397,20 @@ export function trechosFront(nome) {
       // os 6 de antes num host registrado. Os outros céus do app, no mesmo chunk, não mudam.
       id: 'ceu-entrada-sem-bonecos',
       fonte: 'apps/web/src/components/Sky.tsx (AuthHorizon, sprites: 6)',
-      arquivo: /^assets\/toast-[\w-]{8}\.js$/,
+      arquivo: /^assets\/Sky-[\w-]{8}\.js$/,
       padrao: /(\{pixel:4,surface:`--bg`,palette:[\w$]+,body:[\w$]+,near:0,ceil:\.3,light:\.06,)sprites:6(,clear:[\w$]+,)/g,
       troca: (_, antes, depois) => `${antes}sprites:document.documentElement.hasAttribute(\`data-host\`)?6:0${depois}`,
     },
     {
       // Os filhos do passo "Conecte uma IA" do cadastro: [AiStep, diálogo do "Conectar depois"] vira [card Bora.Bot,
       // AiStep, diálogo]. Desde a v0.1.19 o AiStep é só as escolhas, e o "Conectar depois" é do OnboardingPage: um botão
-      // do rodapé que pergunta antes, e o "Pular" do diálogo chama finishAi. O card chama o mesmo finishAi, desabilitado
+      // do rodapé que pergunta antes, e o "Pular" do diálogo chama finishAi (desde a v0.1.27 dentro de uma arrow que
+      // antes conta o `onboarding_ai_skipped` da análise de produto). O card chama o mesmo finishAi, desabilitado
       // enquanto ele roda (o `loading` do botão do diálogo).
       id: 'bora-no-passo-ia',
       fonte: 'apps/web/src/pages/OnboardingPage.tsx (passo ai: <AiStep> e o diálogo do "Conectar depois", finishAi)',
       arquivo: /^assets\/onboarding-[\w-]{8}\.js$/,
-      padrao: /(children:\[)(\(0,([\w$]+)\.jsx\)\([\w$]+,\{orgId:[\w$]+,agents:[\w$]+,onConnected:[^}]*\}\}\),\(0,\3\.jsx\)\([\w$]+,\{open:[\w$]+,onOpenChange:[\w$]+,title:[\w$]+\(`onboarding\.flow\.ai\.skipTitle`\)[\s\S]{0,400}?\(0,\3\.jsx\)\([\w$]+,\{loading:([^,{}]+),disabled:[^,{}]+,onClick:([\w$]+),children:[\w$]+\(`onboarding\.flow\.ai\.skipGo`\))/g,
+      padrao: /(children:\[)(\(0,([\w$]+)\.jsx\)\([\w$]+,\{orgId:[\w$]+,agents:[\w$]+,onConnected:[\w$]+=>\{(?:[^{}]|\{[^{}]*\})*\}\}\),\(0,\3\.jsx\)\([\w$]+,\{open:[\w$]+,onOpenChange:[\w$]+,title:[\w$]+\(`onboarding\.flow\.ai\.skipTitle`\)[\s\S]{0,400}?\(0,\3\.jsx\)\([\w$]+,\{loading:([^,{}]+),disabled:[^,{}]+,onClick:\(\)=>\{[\w$]+\.track\(`onboarding_ai_skipped`\),([\w$]+)\(\)\},children:[\w$]+\(`onboarding\.flow\.ai\.skipGo`\))/g,
       troca: (_, antes, resto, jsx, saindo, depois) => `${antes}${cardBora(jsx, saindo, depois)},${resto}`,
     },
     {
@@ -506,8 +509,8 @@ export function trechosFront(nome) {
       ids: { 'url/domínio/endereço': -1 },
     },
     {
-      // Sem builds próprios (/api/desktop/latest dá 404), o desktopLatest devolve null em vez de pedir a do
-      // app.agentes.chat: os botões "Baixar para …" ficam desligados com o "Em breve" do upstream (devices/parts.tsx).
+      // O desktopLatest pergunta só ao próprio servidor: o fallback do app.agentes.chat vira null. Com a release em
+      // DESKTOP_RELEASES_* o "Baixar para …" liga; sem ela, fica o "Em breve" do upstream (devices/parts.tsx).
       id: 'desktop-sem-nuvem',
       fonte: 'packages/client/src/api/http-client.ts (machines.desktopLatest)',
       padrao: /(desktopLatest:async\(([\w$]+),([\w$]+)\)=>await ([\w$]+)\(404,\(\)=>[\w$]+\(`\/api\/desktop\/latest`,\{query:\{target:\2,arch:\3\}\}\)\)\?\?)await \4\(404,\(\)=>[\w$]+\(`\/api\/desktop\/latest`,\{query:\{target:\2,arch:\3\}\}\)\)/g,
@@ -531,17 +534,18 @@ export function trechosFront(nome) {
     },
     {
       // "Abrir no celular" abre o app de celular deles por QR code: o diálogo não abre mais, de onde quer que venha
-      // (Sua conta, avisos, menu do app de computador)...
+      // (Sua conta, avisos, menu do app de computador). Desde a v0.1.21 ele é "Abrir em outro aparelho", com a aba
+      // Computador (um código para digitar no login de outro computador): some junto, até o Ary decidir...
       id: 'abrir-no-celular',
       fonte: 'apps/web/src/components/OpenOnPhone.tsx (OpenOnPhoneDialog)',
-      padrao: /function ([\w$]+)\(([\w$]+)\)\{(?=let [\w$]+=\(0,[\w$]+\.c\)\(\d+\),\{open:[\w$]+,onClose:[\w$]+\}=\2,\{t:[\w$]+\}=[\w$]+\(\),[\w$]+;[^;]+;let [\w$]+;[^;]+=[\w$]+\(`shell\.openOnPhone`\))/g,
+      padrao: /function ([\w$]+)\(([\w$]+)\)\{(?=let [\w$]+=\(0,[\w$]+\.c\)\(\d+\),\{open:[\w$]+,onClose:[\w$]+,tab:[\w$]+,onAddPassword:[\w$]+\}=\2,[^;]*;[\s\S]{0,1200}?[\w$]+\(`openOnPhone\.title`\))/g,
       troca: (achado) => `${achado}return null;`,
     },
     {
       // ...a linha dela em Configurações › Sua conta some...
       id: 'abrir-no-celular-conta',
       fonte: 'apps/web/src/components/AccountSettings.tsx (PrefRow account-phone)',
-      padrao: /\(0,[\w$]+\.jsx\)\([\w$]+,\{id:`account-phone`,icon:`phone`,label:[\w$]+,status:[\w$]+,onOpen:[\w$]+\}\)/g,
+      padrao: /\(0,[\w$]+\.jsx\)\([\w$]+,\{id:`account-phone`,title:[\w$]+,status:[\w$]+,onOpen:[\w$]+\}\)/g,
       troca: () => 'null',
     },
     {
@@ -587,6 +591,37 @@ export function trechosFront(nome) {
       troca: () => 'serverRelease:()=>Promise.resolve(null)',
     },
     {
+      // Links do app de computador (deep_link.rs): o app Bora.Bot registra só o esquema borabot (desktop/README.md,
+      // "Esquema de link"). O link que traz o app para a frente depois do login no navegador...
+      id: 'link-app-entrou',
+      fonte: 'apps/web/src/lib/desktop.ts (APP_FRONT_LINK)',
+      arquivo: /^assets\/desktop-[\w-]{8}\.js$/,
+      padrao: /=`agenteschat:\/\/desktop\/signed-in`/g,
+      troca: () => '=`borabot://desktop/signed-in`',
+    },
+    {
+      // ...o mesmo, no botão "Abrir o app" da página de login pelo navegador...
+      id: 'link-app-entrou-botao',
+      fonte: 'apps/web/src/pages/DesktopSignInPage.tsx (OpenAppButton link={APP_FRONT_LINK})',
+      arquivo: /^assets\/desktop\.sign-in-[\w-]{8}\.js$/,
+      padrao: /\{link:`agenteschat:\/\/desktop\/signed-in`\}/g,
+      troca: () => '{link:`borabot://desktop/signed-in`}',
+    },
+    {
+      // ...o link que a página de volta aceita (o servidor manda borabot://desktop/connectors/oauth: SERVIDOR)...
+      id: 'link-app-volta',
+      fonte: 'apps/web/src/lib/desktop.ts (desktopLinkIn)',
+      padrao: /\.startsWith\(`agenteschat:\/\/desktop\/`\)/g,
+      troca: () => '.startsWith(`borabot://desktop/`)',
+    },
+    {
+      // ...e o "Abrir o app" do pareamento pelo navegador. O agenteschat://connect do celular fica.
+      id: 'link-app-parear',
+      fonte: 'packages/client/src/lib/server.ts (pairLink)',
+      padrao: /`agenteschat:\/\/pair\?\$\{/g,
+      troca: () => '`borabot://pair?${',
+    },
+    {
       // Item 15 da auditoria de imagens (Ary, 2026-11-30): a foto do time que a pessoa baixa no fim do onboarding
       // (team-photo.ts, canvas) assina com o agente em pixel e "agentes" + ".chat" (literais separados, que a troca de nome
       // não pega). No lugar: o sapo (/favicon.svg) no mesmo quadrado e --nome numa palavra, na fonte e cor da marca deles.
@@ -607,13 +642,21 @@ export function trechosFront(nome) {
       id: 'sobre-discreto',
       fonte: 'apps/web/src/components/AboutSettings.tsx (AboutSection: o Card about-made)',
       arquivo: /^assets\/AboutSettings-[\w-]{8}\.js$/,
-      padrao: /(?<antes>let (?<inst>[\w$]+)=[\w$]+\([\w$]+\),(?<src>[\w$]+)=\k<inst>\.data\?\.sourceUrl\?\?`https:\/\/github\.com\/agentes-chat\/agentes-chat`,[\s\S]*?\((?<base>[\w$]+)=\(0,(?<jsx>[\w$]+)\.jsx\)\(`span`,\{children:\(0,\k<jsx>\.jsx\)\([\w$]+,\{i18nKey:`settings\.about\.basedOn`,components:\{site:\(0,\k<jsx>\.jsx\)\((?<out>[\w$]+),\{href:[\w$]+\}\)\}\}\)\}\),[\s\S]*?\(0,\k<jsx>\.jsx\)\((?<cab>[\w$]+),\{id:`about-made`,icon:`info`,title:\k<base>,subtitle:\(0,\k<jsx>\.jsx\)\([\w$]+,\{i18nKey:`settings\.about\.license`,components:\{license:\(0,\k<jsx>\.jsx\)\(\k<out>,\{href:(?<lic>[\w$]+)\}\)\}\}\)\}\)[\s\S]*?=(?<tr>[\w$]+)\(`settings\.about\.source`\)[\s\S]*?\(0,\k<jsx>\.jsx\)\([\w$]+,\{id:`about-computers`[\s\S]*?\):(?<pcs>[\w$]+)=[\w$]+\[\d+\];[\s\S]*?\(0,\k<jsx>\.jsxs\)\([\w$]+,\{"aria-labelledby":`about-made`,children:\[)[\w$]+,[\w$]+,[\w$]+\]\}\)/g,
+      padrao: /(?<antes>let (?<inst>[\w$]+)=[\w$]+\([\w$]+\),(?<src>[\w$]+)=\k<inst>\.data\?\.sourceUrl\?\?`https:\/\/github\.com\/agentes-chat\/agentes-chat`,[\s\S]*?\((?<base>[\w$]+)=\(0,(?<jsx>[\w$]+)\.jsx\)\(`span`,\{children:\(0,\k<jsx>\.jsx\)\([\w$]+,\{i18nKey:`settings\.about\.basedOn`,components:\{site:\(0,\k<jsx>\.jsx\)\((?<out>[\w$]+),\{href:[\w$]+\}\)\}\}\)\}\),[\s\S]*?\(0,\k<jsx>\.jsx\)\((?<cab>[\w$]+),\{id:`about-made`,title:\k<base>,subtitle:\(0,\k<jsx>\.jsx\)\([\w$]+,\{i18nKey:`settings\.about\.license`,components:\{license:\(0,\k<jsx>\.jsx\)\(\k<out>,\{href:(?<lic>[\w$]+)\}\)\}\}\)\}\)[\s\S]*?=(?<tr>[\w$]+)\(`settings\.about\.source`\)[\s\S]*?\(0,\k<jsx>\.jsx\)\([\w$]+,\{id:`about-computers`[\s\S]*?\):(?<pcs>[\w$]+)=[\w$]+\[\d+\];[\s\S]*?\(0,\k<jsx>\.jsxs\)\([\w$]+,\{"aria-labelledby":`about-made`,children:\[)[\w$]+,[\w$]+,[\w$]+\]\}\)/g,
       troca: (...args) => {
         const { antes, inst, src, base, jsx, out, cab, lic, tr, pcs } = args.at(-1);
         const titulo = `(0,${jsx}.jsxs)(\`span\`,{className:\`ac-iconline\`,children:[\`${nome}\`,${inst}.data&&(0,${jsx}.jsx)(\`span\`,{className:\`ac-num\`,children:${inst}.data.version})]})`;
         const pe = `(0,${jsx}.jsxs)(\`p\`,{className:\`ac-card__foot\`,children:[${base},\` · \`,(0,${jsx}.jsx)(${out},{href:${lic},children:\`AGPL v3\`}),\` · \`,(0,${jsx}.jsx)(${out},{href:${src},children:${tr}(\`settings.about.source\`)}),(0,${jsx}.jsx)(\`br\`,{}),${tr}(\`settings.about.copyright\`),\` · © 2026 ${nome}\`]})`;
-        return `${antes}(0,${jsx}.jsx)(${cab},{id:\`about-made\`,icon:\`info\`,title:${titulo}}),${pcs},${pe}]})`;
+        return `${antes}(0,${jsx}.jsx)(${cab},{id:\`about-made\`,title:${titulo}}),${pcs},${pe}]})`;
       },
+    },
+    {
+      // O rosto do robô do GitHub App (Configurações › Conectores › GitHub, desde a v0.1.24): o botão baixa o
+      // /icon-512.png, que a marca já troca pelo sapo, com o nome `agentes-chat-bot.png`. Só o nome do arquivo muda.
+      id: 'robo-github-nome',
+      fonte: 'apps/web/src/components/Connectors.tsx (githubApp.face: <a href={BOT_LOGO_PATH} download>)',
+      padrao: /(\{href:[\w$]+,download:)`agentes-chat-bot\.png`/g,
+      troca: (_, antes) => `${antes}\`${nome.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png\``,
     },
   ];
 }
@@ -643,8 +686,9 @@ export const TEXTOS_PACOTE = {
   ],
 };
 // "Conectar uma IA" e o provedor de chave: o botão recolhido "Outro plano" (arrival.connect.others) vira "Avançado", e
-// o nome "OpenRouter" vira Bora.bot nos textos de chave, seletor de modelo e erros. Ficam com "OpenRouter" os 13
-// textos do Jev (jev.*), que mandam a pessoa criar a chave e pôr crédito no próprio openrouter.ai. Só pt-BR e en,
+// o nome "OpenRouter" vira Bora.bot nos textos de chave, seletor de modelo e erros. Ficam com "OpenRouter" os
+// textos do Jev (jev.*; desde a v0.1.20 também o botão viaOpenRouter do cadastro), que mandam a pessoa criar a chave e
+// pôr crédito no próprio openrouter.ai. Só pt-BR e en,
 // cada `de` exatamente 1 vez no bundle do idioma, como em TEXTOS_PACOTE. Desde a v0.1.14 o "Adicionar conta" das
 // Configurações (accounts.add.others) tem o mesmo "Outro plano" e fica com ele: o `de` do arrival.connect.others
 // leva a chave vizinha (free), igual, para achar só o do "Conectar uma IA".
@@ -681,38 +725,127 @@ export const TEXTOS_FUNDO = {
     { chave: 'settings.account.chat.wallpaper.skyAutoHelpChannels', de: "skyAutoHelpChannels:`The first one is the workspace's sky.`", para: "skyAutoHelpChannels:`The first drawing is in the workspace's color.`" },
   ],
 };
-// Página de apps (Configurações › Apps): o app Bora.Bot ainda não existe, então a seção diz que está a caminho e os
-// botões de download ficam com o "Em breve" do upstream (desktop-sem-nuvem). Só pt-BR e en, cada `de` exatamente 1 vez
-// no bundle do idioma, como em TEXTOS_PACOTE; o `de` é o literal do upstream, trocado depois da troca do nome.
+// Página de apps (Configurações › Apps): o título com o nome Bora.Bot; o texto do computador é o do upstream. Só pt-BR e
+// en, cada `de` exatamente 1 vez no bundle do idioma, como em TEXTOS_PACOTE; o `de` é o literal do upstream, trocado
+// depois da troca do nome.
 export const NUVEM_INVALIDA = 'https://cloud.invalid';
 export const TEXTOS_APPS = {
   'pt-BR': [
     { chave: 'settings.section.download', de: 'download:`Apps do agentes.chat`', para: 'download:`Apps do Bora.Bot`' },
-    {
-      chave: 'appsDownload.computerText',
-      de: 'computerText:`O workspace numa janela própria, com os avisos do sistema.`',
-      para: 'computerText:`O app Bora.Bot para computador e celular está a caminho.`',
-    },
   ],
   en: [
     { chave: 'settings.section.download', de: 'download:`agentes.chat apps`', para: 'download:`Bora.Bot apps`' },
-    {
-      chave: 'appsDownload.computerText',
-      de: "computerText:`Your workspace in a window of its own, with the system's notifications.`",
-      para: 'computerText:`The Bora.Bot app for computer and phone is on its way.`',
-    },
   ],
 };
+// Google Tasks, o preset que SERVIDOR acrescenta: as linhas do que o conector faz (connectors.can) e a descrição em pt-BR
+// e en, e o nome "Google Tarefas" em pt-BR (connectors.names), ao lado das do Google Calendar e do último nome. Cada `de`
+// exatamente 1 vez no bundle do idioma, como em TEXTOS_PACOTE; o `para` é o `de` com a chave nova depois.
+const acrescentar = (chave, de, novo) => ({ chave, de, para: `${de},${novo}` });
+export const TEXTOS_TAREFAS = {
+  'pt-BR': [
+    acrescentar(
+      'connectors.can.google_tasks',
+      'google_calendar:{1:`Ver agendas, eventos e horários livres`,ask:`Criar ou mudar eventos sempre pede sua aprovação`}',
+      'google_tasks:{1:`Ver listas e tarefas`,2:`Criar, concluir e organizar tarefas e listas`,ask:`Apagar tarefas ou listas sempre pede sua aprovação`}',
+    ),
+    acrescentar(
+      'connectors.descriptions.google_tasks',
+      'google_calendar:`Eventos, agendas e horários livres do Google Agenda.`',
+      'google_tasks:`Tarefas e listas do Google Tarefas: ver, criar, concluir e organizar.`',
+    ),
+    acrescentar('connectors.names.google_tasks', 'datadog_ap2:`Datadog (AP2)`', 'google_tasks:`Google Tarefas`'),
+  ],
+  en: [
+    acrescentar(
+      'connectors.can.google_tasks',
+      'google_calendar:{1:`See calendars, events and free time`,ask:`Creating or changing events always asks for your approval`}',
+      'google_tasks:{1:`See lists and tasks`,2:`Create, complete and organize tasks and lists`,ask:`Deleting tasks or lists always asks for your approval`}',
+    ),
+    acrescentar(
+      'connectors.descriptions.google_tasks',
+      'google_calendar:`Google Calendar events, schedules and free time.`',
+      'google_tasks:`Google Tasks lists and tasks: see, create, complete and organize.`',
+    ),
+  ],
+};
+// O preset do Google Tasks, igual aos do Google Drive e do Calendar (ADR 0107 do upstream): pelo login do próprio
+// Composio (managed), na versão fixa do pacote, só ações explícitas. Fora: GOOGLETASKS_BATCH_EXECUTE (qualquer
+// operação, apagar inclusive, sem passar pelo `ask`), as duas depreciadas (BULK_INSERT_TASKS e UPDATE_TASK) e as
+// trocas inteiras (UPDATE_TASK_FULL e UPDATE_TASK_LIST), que os PATCH cobrem sem apagar o que não vier.
+export const PRESET_TAREFAS = `  {
+    id: "google-tasks",
+    category: "product",
+    label: "Google Tasks",
+    description: "Google Tasks lists and tasks: see, create, complete and organize.",
+    icon: "google-tasks",
+    serverUrl: composioToolkitUrl("googletasks"),
+    composio: {
+      toolkit: "googletasks",
+      version: "20261116_00",
+      auth: "managed",
+      actions: [
+        "GOOGLETASKS_LIST_TASK_LISTS",
+        "GOOGLETASKS_GET_TASK_LIST",
+        "GOOGLETASKS_LIST_TASKS",
+        "GOOGLETASKS_LIST_ALL_TASKS",
+        "GOOGLETASKS_GET_TASK",
+        "GOOGLETASKS_INSERT_TASK",
+        "GOOGLETASKS_PATCH_TASK",
+        "GOOGLETASKS_MOVE_TASK",
+        "GOOGLETASKS_CREATE_TASK_LIST",
+        "GOOGLETASKS_PATCH_TASK_LIST",
+        "GOOGLETASKS_DELETE_TASK",
+        "GOOGLETASKS_DELETE_TASK_LIST",
+        "GOOGLETASKS_CLEAR_TASKS",
+      ],
+      ask: ["GOOGLETASKS_DELETE_TASK", "GOOGLETASKS_DELETE_TASK_LIST", "GOOGLETASKS_CLEAR_TASKS"],
+    },
+  },
+`;
 // Arquivos do servidor: cópia inteira do original da imagem pinada com a troca `de` -> `para` (exatamente
-// 1 vez), montada só leitura por cima do original. `sha256` é o do original na v0.1.19 (o emailLocale é o mesmo
-// desde a v0.1.8; na v0.1.19 o arquivo ganhou o `plan_waiting` com o primeiro agente proposto, ADR 0264).
+// 1 vez), montada só leitura por cima do original. `sha256` é o do original na imagem pinada (v0.1.29); nos quatro
+// primeiros a linha trocada é a mesma da v0.1.20, só o resto do arquivo mudou:
+// - email.ts: o emailLocale é o mesmo desde a v0.1.8; na v0.1.28 o arquivo ganhou o e-mail `github_linked` e o nome da
+//   conta de IA pelo `accountDisplayName`; na v0.1.29 só os agentes ao lado do celular nos e-mails (Atlas e Lia);
+// - team-templates.ts: sai quando uma versão do upstream trouxer o PR agentes-chat/agentes-chat#1801 (o oi dos membros
+//   dos modelos pessoais pela chave newAgent.hello.<id>); a v0.1.29 ainda não traz, igual à v0.1.28;
+// - connectors/presets.ts e listing.ts: o conector Google Tasks (a v0.1.28 acrescentou PlanetScale e Meta Ads pelo
+//   Composio; o Google Calendar continua logo antes do Slack).
 export const SERVIDOR = [
   {
     caminho: 'packages/engine/src/email.ts',
-    sha256: '6ab9d07eb54fa17820c84641dfd72414036b3b2bd459d8871d71d4d4ab9ac37c',
+    sha256: 'a0f9bef54ddef3ee944db75f9c6ddaad76d0d991a4460bba4a2b601f584248aa',
     de: '(typeof value === "string" ? appLocale([value], true) : null) ?? "en";',
     para: '(typeof value === "string" ? appLocale([value], true) : null) ?? "pt-BR";',
     porque: 'emailLocale: e-mail de quem não tem idioma salvo sai em pt-BR, não em inglês',
+  },
+  {
+    caminho: 'packages/engine/src/team-templates.ts',
+    sha256: 'f501b5903011b70425f06307ee1dcb736d343636b63c7d857587261ce221d124',
+    de: '? serverText(locale, `teamTemplates.agents.${member}.hello`, { first: firstName(person?.name ?? "") })',
+    para: '? serverText(locale, CHANNEL_MEMBERS.includes(member) ? `teamTemplates.agents.${member}.hello` : `newAgent.hello.${member}`, { first: firstName(person?.name ?? "") })',
+    porque: 'oi do time pessoal saía como chave crua (teamTemplates.agents.<id>.hello); tirar quando sair versão do upstream com o PR 1801',
+  },
+  {
+    caminho: 'packages/engine/src/connectors/presets.ts',
+    sha256: 'b7b8889731320f1316be16b39169cc9e9adc0befdc83e95f181f534ec4563414',
+    de: '  },\n  {\n    id: "slack",',
+    para: `  },\n${PRESET_TAREFAS}  {\n    id: "slack",`,
+    porque: 'MCP_PRESETS: o Google Tasks pelo Composio, logo depois do Google Calendar',
+  },
+  {
+    caminho: 'packages/engine/src/connectors/listing.ts',
+    sha256: 'c238b475935240cd1ac8cd1363d012cb7927273387e4538f92286bfec8bb06fe',
+    de: '  "google-calendar": { file: "googlecalendar", color: "#4285F4" },\n',
+    para: '  "google-calendar": { file: "googlecalendar", color: "#4285F4" },\n  "google-tasks": { file: "googletasks", color: "#2684FC" },\n',
+    porque: 'CONNECTOR_BRANDS: o ícone do Google Tasks (marca/conectores/googletasks.svg) na cor da marca',
+  },
+  {
+    caminho: 'packages/engine/src/connectors/oauth-return.ts',
+    sha256: '020fbc056bbc0a15f1293824aa828208163e167654653b69490b3b547d010128',
+    de: 'export const DESKTOP_OAUTH_REDIRECT = "agenteschat://desktop/connectors/oauth";',
+    para: 'export const DESKTOP_OAUTH_REDIRECT = "borabot://desktop/connectors/oauth";',
+    porque: 'volta do conector para o app de computador Bora.Bot, que registra só o esquema borabot',
   },
 ];
 // O manifesto do PWA (apps/web/public/manifest.webmanifest, ADR 0249): o que vale para quem instala o app. O verde é o
@@ -903,7 +1036,7 @@ export async function marcar({ origem, destino, nome, url, cor, dryRun = false, 
   const email = resolve(origem, EMAIL);
   const relatorio = {
     nome, url, cor, origem: resolve(origem), destino: destino && resolve(destino), dryRun,
-    arquivos: [], icones: [], idioma: [], cores: [], trechos: [], pacote: [], conectar: [], fundo: [], apps: [], comprimidos: [], servidor: [], montagens: [], falhas: [], totais: {}, tema: null, rostos: null, renomeados: {}, mapas: null,
+    arquivos: [], icones: [], idioma: [], cores: [], trechos: [], pacote: [], conectar: [], fundo: [], tarefas: [], apps: [], comprimidos: [], servidor: [], montagens: [], conectores: [], falhas: [], totais: {}, tema: null, rostos: null, renomeados: {}, mapas: null,
   };
   const falhar = (mensagem) => relatorio.falhas.push(mensagem);
   if (!dryRun && !destino) throw new Error('falta --destino (ou use --dry-run)');
@@ -991,7 +1124,7 @@ export async function marcar({ origem, destino, nome, url, cor, dryRun = false, 
       const atribuicaoAntes = contarAtribuicao(texto);
       if (!atribuicaoAntes.basedOn) falhar(`web/${posix}: sem about.basedOn com "${NOME_UPSTREAM}" (é mesmo o bundle de ${codigo}?)`);
       let base = texto;
-      for (const [grupo, tabela] of [['pacote', TEXTOS_PACOTE], ['conectar', TEXTOS_CONECTAR], ['fundo', TEXTOS_FUNDO]]) {
+      for (const [grupo, tabela] of [['pacote', TEXTOS_PACOTE], ['conectar', TEXTOS_CONECTAR], ['fundo', TEXTOS_FUNDO], ['tarefas', TEXTOS_TAREFAS]]) {
         for (const item of tabela[codigo] ?? []) {
           const achados = texto.split(item.de).length - 1;
           relatorio[grupo].push({ idioma: codigo, chave: item.chave, achados });
@@ -1157,6 +1290,13 @@ export async function marcar({ origem, destino, nome, url, cor, dryRun = false, 
       saidaWeb.set(arquivo, { bytes, alterado: true });
     }
   }
+  // Conectores novos: cada ícone de marca/conectores/ em connectors/ do dist, que não pode já ter um com o nome.
+  for (const icone of await listar(PASTA_CONECTORES)) {
+    const arquivo = join('connectors', icone);
+    if (arquivosWeb.includes(arquivo)) falhar(`web: ${paraPosix(arquivo)} já existe no dist`);
+    saidaWeb.set(arquivo, { bytes: await readFile(join(PASTA_CONECTORES, icone)), alterado: true });
+    relatorio.conectores.push(paraPosix(arquivo));
+  }
   relatorio.renomeados = renomearAlterados(saidaWeb, arquivosWeb, falhar);
   relatorio.mapas = tirarMapas(saidaWeb, arquivosWeb, falhar);
   // Pré-comprimidos: desde a v0.1.13 o servidor manda <arquivo>.br ou .gz no lugar do arquivo a quem aceita
@@ -1300,6 +1440,8 @@ export function formatarRelatorio(relatorio) {
   for (const item of relatorio.pacote) linhas.push(`  pacote ${item.idioma} ${item.chave}: ${item.achados}x`);
   for (const item of relatorio.conectar) linhas.push(`  conectar ${item.idioma} ${item.chave}: ${item.achados}x`);
   for (const item of relatorio.fundo) linhas.push(`  fundo ${item.idioma} ${item.chave}: ${item.achados}x`);
+  for (const item of relatorio.tarefas) linhas.push(`  tarefas ${item.idioma} ${item.chave}: ${item.achados}x`);
+  linhas.push(`  conectores novos: ${relatorio.conectores.join(', ') || '-'}`);
   for (const item of relatorio.apps) linhas.push(`  apps ${item.idioma} ${item.chave}: ${item.achados}x`);
   const area = (nome, total) => `  ${nome}: ${total.antes} "${NOME_UPSTREAM}", ${total.trocas} trocas, mantidas ${mantidasTexto(total.mantidas)}`;
   const idiomas = relatorio.arquivos.filter((item) => item.idioma);

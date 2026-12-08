@@ -86,8 +86,8 @@ export const TRECHOS_ROSTOS = [
   {
     id: 'retrato-da-pessoa',
     fonte: 'packages/ui/src/components/Avatar.tsx (Avatar: PersonPortrait, a foto ou as iniciais)',
-    padrao: /([\w$]+)\?\(0,([\w$]+)\.jsx\)\(([\w$]+),\{recipe:\1\}\):([\w$]+)\?\(0,\2\.jsx\)\(`img`,\{src:\4,alt:``\}\):\(0,\2\.jsx\)\(`span`,\{className:`ac-avatar__initials`,children:([\w$]+)\?\?([\w$]+)\(([\w$]+)\)\}\)/g,
-    troca: (_, retrato, jsx, portrait, foto, iniciais, deNome, nome) => `${retrato}&&document.documentElement.hasAttribute(\`data-host\`)?(0,${jsx}.jsx)(${portrait},{recipe:${retrato}}):${foto}&&!${retrato}?(0,${jsx}.jsx)(\`img\`,{src:${foto},alt:\`\`}):(0,${jsx}.jsx)(\`span\`,{className:\`ac-avatar__initials\`,children:${iniciais}??${deNome}(${nome})})`,
+    padrao: /([\w$]+)\?\(0,([\w$]+)\.jsx\)\(([\w$]+),\{recipe:\1\}\):([\w$]+)\?\(0,\2\.jsx\)\(`img`,\{src:\4,alt:``\}\):\(0,\2\.jsx\)\(`span`,\{className:`ac-avatar__initials`,children:(([\w$]+)\?[\w$]+\(([\w$]+)\):\7)\}\)/g,
+    troca: (_, retrato, jsx, portrait, foto, iniciais) => `${retrato}&&document.documentElement.hasAttribute(\`data-host\`)?(0,${jsx}.jsx)(${portrait},{recipe:${retrato}}):${foto}&&!${retrato}?(0,${jsx}.jsx)(\`img\`,{src:${foto},alt:\`\`}):(0,${jsx}.jsx)(\`span\`,{className:\`ac-avatar__initials\`,children:${iniciais}})`,
   },
 ];
 

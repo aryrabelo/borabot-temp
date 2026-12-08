@@ -1,33 +1,5 @@
---- a/apps/desktop/src/control/pair.ts
-+++ b/apps/desktop/src/control/pair.ts
-@@ -34,9 +34,10 @@ export const PAIR_OFFERED_PREF = "pairOffered";
- 
- export const targetKey = (t: Pick<PairTarget, "server" | "orgId">) => `${t.server} ${t.orgId}`;
- 
--const PAIR_LINK = /^agenteschat:\/\/pair\/?\?(.*)$/i;
-+// Bora.Bot (modificado do agentes.chat): deep_link.rs `pair_url` writes the app's own scheme.
-+const PAIR_LINK = /^borabot:\/\/pair\/?\?(.*)$/i;
- 
--/** `agenteschat://pair?server=&link=` as Rust hands it over: the server and the code as stored (`ABCDEFGH`). */
-+/** `borabot://pair?server=&link=` as Rust hands it over: the server and the code as stored (`ABCDEFGH`). */
- export function parsePairLink(raw: string): { server: string; code: string } | null {
-   const query = PAIR_LINK.exec(raw.trim())?.[1];
-   if (query === undefined) return null;
---- a/apps/desktop/src/windows/Prefs.tsx
-+++ b/apps/desktop/src/windows/Prefs.tsx
-@@ -23,10 +23,8 @@ import { Updates } from "./prefs/Updates";
- 
- export type PrefTab = "general" | "servers" | "folders" | "tools" | "activity" | "advanced" | "updates";
- type Tab = { id: PrefTab; icon: IconName };
--const APP_TABS: Tab[] = [
--  { id: "general", icon: "settings" },
--  { id: "servers", icon: "globe" },
--];
-+// Bora.Bot (modificado do agentes.chat): one server, so no Servers tab; a page asking for it gets General.
-+const APP_TABS: Tab[] = [{ id: "general", icon: "settings" }];
- /** This computer's own tabs, only while agents work here. */
- const DEVICE_TABS: Tab[] = [
-   { id: "folders", icon: "drive" },
+diff --git a/apps/desktop/src-tauri/src/deep_link.rs b/apps/desktop/src-tauri/src/deep_link.rs
+index 2539e99..5e5c5dd 100644
 --- a/apps/desktop/src-tauri/src/deep_link.rs
 +++ b/apps/desktop/src-tauri/src/deep_link.rs
 @@ -20,7 +20,8 @@ use serde_json::Value;
@@ -42,14 +14,14 @@
  /// A connect link's code: 8 of these, shown as `ABCD-EFGH` (packages/engine machine-device.ts `USER_CODE_ALPHABET`).
 @@ -95,7 +96,7 @@ pub fn pair_link(url: &Url) -> Option<PairLink> {
  
- /// The link the welcome window takes: only its checked fields.
+ /// The link the first run takes: only its checked fields.
  fn pair_url(pair: &PairLink) -> String {
 -    let mut url = Url::parse("agenteschat://pair").expect("a fixed URL");
 +    let mut url = Url::parse(&format!("{SCHEME}://pair")).expect("a fixed URL");
      url.query_pairs_mut().append_pair("server", &pair.server).append_pair("link", &pair.code);
      url.to_string()
  }
-@@ -119,19 +120,21 @@ fn receive(app: &AppHandle, urls: Vec<Url>) {
+@@ -119,19 +120,22 @@ fn receive(app: &AppHandle, urls: Vec<Url>) {
          }
          return;
      }
@@ -63,8 +35,9 @@
 -                pair_url(&pair)
 -            }
 -            _ => return,
-+    // Bora.Bot (modificado do agentes.chat): the app opens one server, so a link only counts as a pair link of that
-+    // server; a connect link (another server, a sign-in or claim for one) and anything else are dropped.
++    // Bora.Bot (modificado do agentes.chat): the app opens one server, so besides the sign-in and the connector's
++    // return a link only counts as a pair link of that server; a connect link (another server, a sign-in or claim for
++    // one) and anything else are dropped.
 +    if url.host_str() != Some("pair") {
 +        return;
 +    }
@@ -81,9 +54,9 @@
 -        url.to_string()
 +        _ => return,
      };
-     *app.state::<PendingLink>().0.lock().unwrap_or_else(|e| e.into_inner()) = Some(pending);
-     let _ = crate::present(app, "welcome");
-@@ -152,7 +155,7 @@ pub fn setup(app: &AppHandle) {
+     // The first run on screen takes any link itself (its setup may be under way); otherwise the link's own sheet.
+     let first_run = crate::app_layer::first_run_on_screen(app);
+@@ -176,7 +180,7 @@ pub fn setup(app: &AppHandle) {
  
  /// A second launch carrying a link (Windows, Linux): the link is handled, the main window stays as it is.
  pub fn in_args(args: &[String]) -> bool {
@@ -92,43 +65,45 @@
  }
  
  #[tauri::command]
+diff --git a/apps/desktop/src-tauri/src/main_window.rs b/apps/desktop/src-tauri/src/main_window.rs
+index 2ddd993..d9bd043 100644
 --- a/apps/desktop/src-tauri/src/main_window.rs
 +++ b/apps/desktop/src-tauri/src/main_window.rs
-@@ -234,8 +234,11 @@ pub fn open(app: &AppHandle, url: Option<Url>) -> Result<(), String> {
-         // older apps don't take them), that it lists the other servers' workspaces (`workspaces`,
-         // ADR 0154), that it takes the person's app icon (`appIcon`, ADR 0179) and how this computer draws
-         // (`renderer`, and Linux's `system` facts: graphics.rs); nothing else.
+@@ -315,8 +315,10 @@ fn build(app: &AppHandle, page: Option<Url>) -> Result<(), String> {
+         // screens (`settings`, ADR 0265: the site lists them and asks for one with `this_mac` `settings`), and for its
+         // error reports the system's version (macOS: a web view's user agent says 10.15.7 on every one) and the
+         // chip the app runs on; nothing else.
 +        // Bora.Bot (modificado do agentes.chat): one server, so no other server at sign-in (`servers`) and no other
-+        // servers' workspaces (`workspaces`); and no `agenteschat://` back from the browser (`connectorReturn`,
-+        // `signedInLink`): this app registers only `borabot` (desktop/README.md, "Esquema de link").
++        // servers' workspaces (`workspaces`). The browser comes back by `borabot://` (marca/ trades the web's links).
          .initialization_script(format!(
--            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, renderer: {renderer:?}, system: {system} }});",
-+            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: false, files: true, connectorReturn: false, signedInLink: false, workspaces: false, appIcon: true, renderer: {renderer:?}, system: {system} }});",
+-            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?} }});",
++            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: false, files: true, connectorReturn: true, signedInLink: true, workspaces: false, appIcon: true, settings: 1, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?} }});",
              renderer = crate::graphics::renderer(),
              system = serde_json::to_string(&crate::graphics::system()).unwrap_or_else(|_| "null".into()),
-         ))
-@@ -1267,11 +1270,8 @@ pub async fn this_mac(app: AppHandle, webview: tauri::Webview, request: Value) -
+             os_version = serde_json::to_string(&crate::prepare::system_version()).unwrap_or_else(|_| "null".into()),
+@@ -1495,12 +1497,8 @@ pub async fn this_mac(app: AppHandle, webview: tauri::Webview, request: Value) -
              }
              return Ok(json!({}));
          }
--        // Only a window of the app's own: the person picks and confirms the server there.
+-        // Only the app's own screens: the person picks and confirms the server there.
 -        Some("servers") => {
--            crate::present(&app, "welcome")?;
+-            let route = crate::app_layer::Route::first_run(Some(crate::app_layer::FirstRunMode::Servers));
+-            crate::app_layer::show(&app, route)?;
 -            return Ok(json!({}));
 -        }
-+        // Bora.Bot (modificado do agentes.chat): one server; no window to pick another.
++        // Bora.Bot (modificado do agentes.chat): one server; no screen to pick another.
 +        Some("servers") => return Err("this app opens one server".into()),
-         // The other servers' workspaces, as last read (the page's own server lists its own): the app reads them every
-         // minute while this window shows.
-         Some("workspaces") => {
-@@ -1284,12 +1284,8 @@ pub async fn this_mac(app: AppHandle, webview: tauri::Webview, request: Value) -
+         // This computer's settings, never the site's to draw (ADR 0265).
+         Some("settings") => {
+             let route = settings_route(&request).ok_or("unknown section")?;
+@@ -1529,12 +1527,8 @@ pub async fn this_mac(app: AppHandle, webview: tauri::Webview, request: Value) -
              let others: Vec<_> = crate::workspaces::list(&app).into_iter().filter(|s| s.server != origin).collect();
              return Ok(json!({ "servers": others }));
          }
--        // "Add a workspace": the welcome window, in that mode.
+-        // "Add a workspace": the first run, in that mode.
 -        Some("addWorkspace") => {
--            *app.state::<crate::workspaces::WelcomeMode>().0.lock().unwrap_or_else(|e| e.into_inner()) = Some("add");
--            crate::present(&app, "welcome")?;
+-            let route = crate::app_layer::Route::first_run(Some(crate::app_layer::FirstRunMode::Add));
+-            crate::app_layer::show(&app, route)?;
 -            return Ok(json!({}));
 -        }
 +        // Bora.Bot (modificado do agentes.chat): a workspace on another server isn't added here.
@@ -136,9 +111,11 @@
          // A workspace on another server of the list: the window goes there (already signed in, its cookies).
          Some("openWorkspace") => {
              let server = request["server"].as_str().unwrap_or_default();
+diff --git a/apps/desktop/src-tauri/src/menus.rs b/apps/desktop/src-tauri/src/menus.rs
+index a6322d3..ae08359 100644
 --- a/apps/desktop/src-tauri/src/menus.rs
 +++ b/apps/desktop/src-tauri/src/menus.rs
-@@ -218,7 +218,7 @@ fn build_app_menu(
+@@ -226,7 +226,7 @@ fn build_app_menu(
          .item(&own("updates", None)?)
          .item(&sep()?)
          .item(&own("prefs", Some("CmdOrCtrl+,"))?)
@@ -147,6 +124,8 @@
          .item(&site("orgSettings")?)
          .item(&sep()?)
          .services_with_text(l("services"))
+diff --git a/apps/desktop/src-tauri/src/problem_report.rs b/apps/desktop/src-tauri/src/problem_report.rs
+index 99d047c..ef7bd54 100644
 --- a/apps/desktop/src-tauri/src/problem_report.rs
 +++ b/apps/desktop/src-tauri/src/problem_report.rs
 @@ -7,16 +7,16 @@ use std::time::Duration;
@@ -171,6 +150,8 @@
      }
  }
  
+diff --git a/apps/desktop/src-tauri/src/servers.rs b/apps/desktop/src-tauri/src/servers.rs
+index 375f5b6..a6f9cea 100644
 --- a/apps/desktop/src-tauri/src/servers.rs
 +++ b/apps/desktop/src-tauri/src/servers.rs
 @@ -144,9 +144,10 @@ fn lock(app: &AppHandle) -> std::sync::MutexGuard<'_, ServerFile> {
@@ -210,7 +191,7 @@
      grant(app, new);
      let file = {
          let mut file = lock(app);
-@@ -188,6 +196,10 @@ pub fn replace(app: &AppHandle, old: &str, new: &str) {
+@@ -200,6 +208,10 @@ pub fn migrate(app: &AppHandle, old: &str, new: &str) {
  }
  
  pub fn remove(app: &AppHandle, origin: &str) {
@@ -221,7 +202,7 @@
      let file = {
          let mut file = lock(app);
          file.remove(origin);
-@@ -248,6 +260,10 @@ pub fn servers_get(app: AppHandle) -> ServerFile {
+@@ -262,6 +274,10 @@ pub fn servers_get(app: AppHandle) -> ServerFile {
  #[tauri::command]
  pub async fn server_choose(app: AppHandle, server: String, page: Option<String>) -> Result<(), String> {
      let origin = origin_of(&server).filter(|o| *o == server).ok_or("not a server address")?;
@@ -232,7 +213,7 @@
      if page.as_deref().is_some_and(|p| !page_path(p)) {
          return Err("not a page to open".into());
      }
-@@ -261,6 +277,10 @@ pub async fn server_choose(app: AppHandle, server: String, page: Option<String>)
+@@ -277,6 +293,10 @@ pub async fn server_choose(app: AppHandle, server: String, page: Option<String>)
  /// thread of their own: reading or deleting them from a sync command deadlocks on Windows (WebView2).
  #[tauri::command]
  pub async fn server_remove(app: AppHandle, server: String) -> Result<(), String> {
@@ -243,14 +224,79 @@
      remove(&app, &server);
      let page = app.get_webview(crate::main_window::LABEL);
      let showing = page.as_ref().and_then(|p| p.url().ok()).is_some_and(|u| u.origin().ascii_serialization() == server);
+diff --git a/apps/desktop/src-tauri/src/tailscale.rs b/apps/desktop/src-tauri/src/tailscale.rs
+index 1600a09..00cefe1 100644
+--- a/apps/desktop/src-tauri/src/tailscale.rs
++++ b/apps/desktop/src-tauri/src/tailscale.rs
+@@ -68,6 +68,9 @@ pub const MAC_APP: &str = "/Applications/Tailscale.app";
+ 
+ /// The tool at the places it installs itself.
+ pub fn cli() -> Option<PathBuf> {
++    // Bora.Bot (modificado do agentes.chat): no Tailscale in this app, so the tool is never found: no status, no
++    // `serve`, no discovery on the tailnet (desktop/README.md, "Sem Tailscale").
++    return None;
+     #[cfg(target_os = "macos")]
+     let fixed: &[&str] = &[
+         "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+@@ -328,6 +331,8 @@ pub async fn tailscale_open(app: tauri::AppHandle, webview: tauri::Webview, page
+     if !matches!(webview.label(), "main-app" | "main-cover") {
+         return Err("only the app's own windows open this".into());
+     }
++    // Bora.Bot (modificado do agentes.chat): no Tailscale in this app (desktop/README.md, "Sem Tailscale").
++    return Err(format!("this app doesn't use Tailscale ({page})"));
+     // Off the main thread: opening runs a program and waits for it.
+     tauri::async_runtime::spawn_blocking(move || {
+         if page == "app" {
+diff --git a/apps/desktop/src-tauri/src/tray.rs b/apps/desktop/src-tauri/src/tray.rs
+index 97c6479..f2ebd6d 100644
 --- a/apps/desktop/src-tauri/src/tray.rs
 +++ b/apps/desktop/src-tauri/src/tray.rs
-@@ -87,7 +87,7 @@ fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-     let item = |id: &str, key: &str| MenuItemBuilder::with_id(format!("app:{id}"), l(key)).build(app);
-     let menu = Menu::new(app)?;
+@@ -120,7 +120,7 @@ fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+         menu.append(&PredefinedMenuItem::separator(app)?)?;
+     }
      menu.append(&item("open", "trayOpen")?)?;
 -    menu.append(&crate::menus::servers_menu(app, &l)?)?;
 +    // Bora.Bot (modificado do agentes.chat): one server, so no Servers › submenu.
      // Agents work here (Linux): pause them for the whole computer, or resume.
      if agents_work_here(app) {
          let pause = SubmenuBuilder::new(app, l("trayPause"))
+diff --git a/apps/desktop/src/control/pair.ts b/apps/desktop/src/control/pair.ts
+index 7d66a55..906cbb4 100644
+--- a/apps/desktop/src/control/pair.ts
++++ b/apps/desktop/src/control/pair.ts
+@@ -33,9 +33,10 @@ export const PAIR_OFFERED_PREF = "pairOffered";
+ 
+ export const targetKey = (t: Pick<PairTarget, "server" | "orgId">) => `${t.server} ${t.orgId}`;
+ 
+-const PAIR_LINK = /^agenteschat:\/\/pair\/?\?(.*)$/i;
++// Bora.Bot (modificado do agentes.chat): deep_link.rs `pair_url` writes the app's own scheme.
++const PAIR_LINK = /^borabot:\/\/pair\/?\?(.*)$/i;
+ 
+-/** `agenteschat://pair?server=&link=` as Rust hands it over: the server and the code as stored (`ABCDEFGH`). */
++/** `borabot://pair?server=&link=` as Rust hands it over: the server and the code as stored (`ABCDEFGH`). */
+ export function parsePairLink(raw: string): { server: string; code: string } | null {
+   const query = PAIR_LINK.exec(raw.trim())?.[1];
+   if (query === undefined) return null;
+diff --git a/apps/desktop/src/layer/settings/AppSettings.tsx b/apps/desktop/src/layer/settings/AppSettings.tsx
+index 2ba6e0f..8583bd5 100644
+--- a/apps/desktop/src/layer/settings/AppSettings.tsx
++++ b/apps/desktop/src/layer/settings/AppSettings.tsx
+@@ -19,7 +19,6 @@ import { hintFor } from "../../ui/settings";
+ import { useToast } from "../../ui/Toast";
+ import { Advanced } from "./Advanced";
+ import { ReachChooser, ReachRows, useReach } from "./fixes";
+-import { Servers } from "./Servers";
+ import type { SettingsContext } from "./Settings";
+ import { About, Updates } from "./Updates";
+ 
+@@ -247,9 +246,7 @@ export function AppSettings({ ctx }: { ctx: SettingsContext }) {
+ 
+       {local.run && <HereChoices />}
+ 
+-      <div className="dk-group" data-focus="servers">
+-        <Servers />
+-      </div>
++      {/* Bora.Bot (modificado do agentes.chat): one server, so no Servers group; a route asking for it gets this section. */}
+ 
+       <Updates update={ctx.update} />
+       <About />

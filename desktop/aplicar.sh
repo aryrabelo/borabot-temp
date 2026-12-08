@@ -4,19 +4,22 @@
 #
 #   desktop/aplicar.sh [--destino PASTA] [TAG]
 #
-# TAG: padrão v0.1.18 (a do deploy). PASTA: nova (ou vazia); padrão ~/Sites/temp-files/<ts>-desktop-bora.
+# TAG: padrão v0.1.28 (a do deploy). PASTA: nova (ou vazia); padrão ~/Sites/temp-files/<ts>-desktop-bora.
 # Env: CHAT_UPSTREAM_CLONE (clone do agentes-chat/agentes-chat com a tag),
 #      BORABOT_DESKTOP_SERVIDOR (o servidor do app: https://host; padrão https://app.bora.bot),
-#      BORABOT_DESKTOP_VERSAO (versão do app, linha própria; padrão 0.1.0).
+#      BORABOT_DESKTOP_VERSAO (versão do app, linha própria; padrão 0.2.0).
 set -euo pipefail
 
 DESKTOP_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 UPSTREAM=${CHAT_UPSTREAM_CLONE:-$HOME/Sites/temp-files/20261127-bump-0118/upstream}
 SERVIDOR=${BORABOT_DESKTOP_SERVIDOR:-https://app.bora.bot}
-VERSAO=${BORABOT_DESKTOP_VERSAO:-0.1.0}
+VERSAO=${BORABOT_DESKTOP_VERSAO:-0.2.0}
 NOME="Bora.Bot"
 APP_ID="bot.bora.desktop"
 ESQUEMA="borabot"
+# A chave pública do updater (tauri signer generate, 2026-12-08). A privada está no 1Password, só pelo ops:
+# chat-bora-bot-desktop-tauri-signing-private-key (sem senha), como TAURI_SIGNING_PRIVATE_KEY do construir.sh.
+UPDATER_PUBKEY='dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFFQ0FENTQxQTNBNjAwOTcKUldTWEFLYWpRZFhLcm1iczRYTlRuWHhpUkVkZjE0eXVLZHNOWGZITkpjbzFtRXZIbG1SSE90NUQK'
 APP=apps/desktop
 # O que o app usa do monorepo: o próprio app, o servidor (o runner, sidecar do app, sai de apps/server/runner) e os
 # pacotes. apps/web e apps/mobile ficam fora: o bun avisa e pula esses dois workspaces do lockfile.
@@ -42,7 +45,7 @@ uso() {
 }
 
 DESTINO=
-TAG=v0.1.18
+TAG=v0.1.28
 while (($#)); do
   case $1 in
     --destino) [[ -n ${2:-} ]] || falha "--destino sem valor"; DESTINO=$2; shift 2 ;;
@@ -52,9 +55,13 @@ while (($#)); do
   esac
 done
 
-for bin in git jq perl bun tiffutil; do
+for bin in git jq perl bun; do
   command -v "$bin" >/dev/null || falha "falta $bin no PATH"
 done
+# O tiffutil só monta o fundo do .dmg: fora do Mac (o job Linux do workflow do Windows) o passo é pulado.
+MAC=0
+[[ $(uname -s) == Darwin ]] && MAC=1
+((MAC == 0)) || command -v tiffutil >/dev/null || falha "falta tiffutil no PATH"
 [[ $SERVIDOR =~ ^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] ||
   falha "BORABOT_DESKTOP_SERVIDOR precisa ser só https://host, sem porta nem caminho: $SERVIDOR"
 [[ $VERSAO =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || falha "BORABOT_DESKTOP_VERSAO não é x.y.z: $VERSAO"
@@ -103,18 +110,20 @@ mapfile -t COM_ID < <(arquivos_com "$ID_UPSTREAM")
 ((${#COM_ID[@]})) || falha "$ID_UPSTREAM não aparece no app: o upstream mudou o identificador"
 VELHO=$ID_UPSTREAM NOVO=$APP_ID perl -pi -e 's/\Q$ENV{VELHO}\E/$ENV{NOVO}/g' "${COM_ID[@]}"
 
-# 4. tauri.conf.json: nome, versão, id, títulos das janelas, só o esquema borabot, updater desligado (sem endpoint
-#    nem chave: o build de teste nunca procura atualização; a chave própria fica para o build definitivo) e sem
-#    artefatos de update (que pediriam a TAURI_SIGNING_PRIVATE_KEY). O copyright e o NOTICE do upstream ficam.
+# 4. tauri.conf.json: nome, versão, id, títulos das janelas, só o esquema borabot, o updater no nosso servidor com a
+#    nossa chave (GET /api/desktop/update, que lê a release de DESKTOP_RELEASES_REPO) e os artefatos de update
+#    (.app.tar.gz + .sig, assinados com a TAURI_SIGNING_PRIVATE_KEY). O copyright e o NOTICE do upstream ficam.
+UPDATER_URL="$SERVIDOR/api/desktop/update?target={{target}}&arch={{arch}}&current={{current_version}}&bundle={{bundle_type}}"
 CONF="$D/src-tauri/tauri.conf.json"
-jq -e '.plugins.updater.endpoints and .plugins["deep-link"].desktop.schemes and (.app.windows | length == 3)' \
+jq -e '.plugins.updater.endpoints and .plugins["deep-link"].desktop.schemes and (.app.windows | length == 1)' \
   "$CONF" >/dev/null || falha "tauri.conf.json mudou de forma: updater, deep-link ou janelas"
-jq --arg nome "$NOME" --arg versao "$VERSAO" --arg id "$APP_ID" --arg esquema "$ESQUEMA" '
+jq --arg nome "$NOME" --arg versao "$VERSAO" --arg id "$APP_ID" --arg esquema "$ESQUEMA" \
+  --arg url "$UPDATER_URL" --arg pubkey "$UPDATER_PUBKEY" '
   .productName = $nome | .version = $versao | .identifier = $id
   | .app.windows |= map(.title = $nome)
   | .plugins["deep-link"].desktop.schemes = [$esquema]
-  | .plugins.updater.endpoints = [] | .plugins.updater.pubkey = ""
-  | .bundle.createUpdaterArtifacts = false
+  | .plugins.updater.endpoints = [$url] | .plugins.updater.pubkey = $pubkey
+  | .bundle.createUpdaterArtifacts = true
   | .bundle.shortDescription = $nome
 ' "$CONF" >"$CONF.novo"
 mv "$CONF.novo" "$CONF"
@@ -128,14 +137,14 @@ trocar src-tauri/Info.plist '<string>agentes.chat uses' "<string>$NOME uses" 1
 trocar src-tauri/src/notch.rs '.title("agentes.chat")' ".title(\"$NOME\")" 1
 trocar src-tauri/Cargo.toml 'description = "agentes.chat for' "description = \"$NOME for" 1
 trocar src-tauri/src/tray.rs '.tooltip("agentes.chat")' ".tooltip(\"$NOME\")" 2
+trocar src-tauri/src/tray.rs '_ => "agentes.chat".into(),' "_ => \"$NOME\".into()," 1
+trocar src-tauri/src/tray.rs 'format!("agentes.chat · {said}")' "format!(\"$NOME · {said}\")" 1
 trocar src-tauri/src/menus.rs 'server_name(server, "agentes.chat",' "server_name(server, \"$NOME\"," 1
 trocar src-tauri/src/graphics.rs 'format!("agentes.chat {version} · {system}")' "format!(\"$NOME {version} · {system}\")" 1
 trocar src/control/server.ts 'CLOUD_SERVER ? "agentes.chat" :' "CLOUD_SERVER ? \"$NOME\" :" 1
-trocar src/cover/main.ts 'CLOUD_SERVER ? "agentes.chat" :' "CLOUD_SERVER ? \"$NOME\" :" 1
-trocar src/windows/Prefs.tsx '"agentes.chat"' "\"$NOME\"" 2
-trocar src/windows/FirstRun.tsx $'<BrandFace size="sm" />\n          agentes.chat\n' \
-  $'<BrandFace size="sm" />\n          '"$NOME"$'\n' 1
-trocar src/windows/FirstRun.tsx 'name="agentes.chat"' "name=\"$NOME\"" 1
+trocar src/control/client.ts '"agentes.chat stopped on this computer"' "\"$NOME stopped on this computer\"" 1
+trocar src/layer/first-run/Welcome.tsx $'<BrandFace size="sm" />\n        agentes.chat\n' \
+  $'<BrandFace size="sm" />\n        '"$NOME"$'\n' 1
 trocar cover.html '<title>agentes.chat</title>' "<title>$NOME</title>" 1
 trocar cover.html 'aria-label="agentes.chat">agentes<span>.chat</span>' \
   "aria-label=\"$NOME\">${NOME%%.*}<span>.${NOME#*.}</span>" 1
@@ -188,15 +197,17 @@ MARCA_FONTE=$({ echo "$FONTE"; (cd "$DESTINO" && perl -ne 'print "$ARGV:$.: $_";
   perl -ne 'next unless /^([^:]+):\d+: (.*)$/; my ($f, $t) = ($1, $2); next if $t =~ m{^\s*(?://|/?\*|<!--|\{/\*)};
     my $n = () = $t =~ /$ENV{MARCA_SOLTA}/g; print "$f\n" x $n' | por_arquivo)
 conferir_tabela "$MARCA_FONTE" "$DESKTOP_DIR/marca-permitida.tsv" '"agentes.chat" visível'
-jq -e --arg id "$APP_ID" --arg nome "$NOME" --arg esquema "$ESQUEMA" '
-  .identifier == $id and .productName == $nome and .plugins.updater.endpoints == []
+jq -e --arg id "$APP_ID" --arg nome "$NOME" --arg esquema "$ESQUEMA" --arg url "$UPDATER_URL" \
+  --arg pubkey "$UPDATER_PUBKEY" '
+  .identifier == $id and .productName == $nome and .plugins.updater.endpoints == [$url]
+  and .plugins.updater.pubkey == $pubkey and .bundle.createUpdaterArtifacts == true
   and .plugins["deep-link"].desktop.schemes == [$esquema]' "$CONF" >/dev/null ||
   falha "tauri.conf.json não ficou como esperado"
 
-# 8. Dependências, ícones e fundo do .dmg. O scripts/icons.ts do upstream desenha em pixel o tray e os ícones que a
-#    pessoa pode escolher no site (Configurações › Conta › Este aparelho): os do sapo (desktop/gerar-icones.sh) vão
-#    por cima, com os nomes que o app_icon.rs e o tray.rs embutem (include_bytes!). O ícone do .app sai do nosso
-#    mestre 1024².
+# 8. Dependências, ícones, figuras do instalador do Windows e fundo do .dmg. O scripts/icons.ts do upstream desenha em
+#    pixel o tray e os ícones que a pessoa pode escolher no site (Configurações › Conta › Este aparelho): os do sapo
+#    (desktop/gerar-icones.sh) vão por cima, com os nomes que o app_icon.rs e o tray.rs embutem (include_bytes!). O
+#    ícone do .app sai do nosso mestre 1024²; o .ico do Windows, do mestre em quadrado arredondado (o -tile).
 (cd "$DESTINO" && bun install --frozen-lockfile)
 (cd "$D" && bun scripts/icons.ts && bun run tauri icon "$DESKTOP_DIR/assets/icone-1024.png")
 pngs_em() { (cd "$1" && printf '%s\n' *.png | LC_ALL=C sort); }
@@ -210,9 +221,24 @@ ICONES_TRAY=$(perl -ne 'print "$1\n" while m{"\.\./icons/tray/([\w-]+\.png)"}g' 
   falha "tray.rs espera outros ícones que desktop/assets/tray:"$'\n'"$ICONES_TRAY"
 cp "$DESKTOP_DIR"/assets/app-icons/*.png "$D/src-tauri/icons/app/"
 cp "$DESKTOP_DIR"/assets/tray/*.png "$D/src-tauri/icons/tray/"
-mkdir -p "$D/src-tauri/dmg"
-tiffutil -cathidpicheck "$DESKTOP_DIR/assets/background.png" "$DESKTOP_DIR/assets/background@2x.png" \
-  -out "$D/src-tauri/dmg/background.tiff"
+# Windows: o icon.ico (executável e instalador) do sapo e as figuras do NSIS que o tauri.windows.conf.json e o
+# installer.nsi pedem, no lugar das do scripts/installer-art.ts (o agente em pixel e a palavra agentes.chat).
+(cd "$D" && bun run tauri icon "$DESKTOP_DIR/assets/icone-windows-1024.png" -o src-tauri/icons/windows)
+mv "$D/src-tauri/icons/windows/icon.ico" "$D/src-tauri/icons/icon.ico"
+rm -r "$D/src-tauri/icons/windows"
+jq -e '.bundle.windows.nsis | .sidebarImage == "installer/side.bmp" and .headerImage == "installer/header.bmp"
+  and .installerIcon == "icons/icon.ico"' "$D/src-tauri/tauri.windows.conf.json" >/dev/null ||
+  falha "tauri.windows.conf.json mudou as figuras ou o ícone do instalador"
+grep -qF 'side-done.bmp' "$D/src-tauri/installer/installer.nsi" || falha "installer.nsi não usa mais side-done.bmp"
+mkdir -p "$D/src-tauri/installer"
+cp "$DESKTOP_DIR"/assets/instalador/*.bmp "$D/src-tauri/installer/"
+if ((MAC)); then
+  mkdir -p "$D/src-tauri/dmg"
+  tiffutil -cathidpicheck "$DESKTOP_DIR/assets/background.png" "$DESKTOP_DIR/assets/background@2x.png" \
+    -out "$D/src-tauri/dmg/background.tiff"
+else
+  echo "aplicar.sh: fora do Mac, sem o fundo do .dmg (tiffutil)"
+fi
 
 # 9. O typecheck do app pega sintaxe quebrada pela troca de literais e pela regra de marca.
 (cd "$D" && bun run typecheck)

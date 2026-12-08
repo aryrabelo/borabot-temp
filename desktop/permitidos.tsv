@@ -3,10 +3,11 @@
 # O app registra e aceita só borabot (README, "Esquema de link"); o que sobra é comentário ou código que o app não usa.
 # arquivo	vezes	motivo
 apps/desktop/src-tauri/src/deep_link.rs	5	comentários do upstream sobre os links (o código usa SCHEME = "borabot")
-apps/desktop/src-tauri/src/main_window.rs	1	comentário do patch: por que connectorReturn e signedInLink são false
+apps/desktop/src-tauri/src/local_server.rs	2	o QR do celular para o servidor deste computador (link do app de celular oficial), que o build não leva (sem tauri.native.conf.json)
 apps/desktop/src/control/pair.ts	1	comentário do upstream (o PAIR_LINK do patch lê borabot://pair)
-apps/desktop/src/host/fake.ts	2	host de mentira do modo dev (main.tsx só o usa sem Tauri); 1 comentário
+apps/desktop/src/host/fake.ts	3	host de mentira do modo dev (main.tsx só o usa sem Tauri); 1 comentário
 apps/desktop/src/host/types.ts	1	comentário
 apps/desktop/src/i18n/keys.pt-BR.ts	1	comentário
-apps/desktop/src/windows/FirstRun.tsx	2	comentários
+apps/desktop/src/layer/first-run/Company.tsx	1	comentário
+apps/desktop/src/layer/first-run/FirstRun.tsx	1	comentário
 packages/client/src/lib/server.ts	4	links de conexão e pareamento no formato do servidor e do app de celular oficiais (parseConnectLink, connectLink, pairLink); o deep_link.rs não entrega nenhum link de conexão à janela, e o pair chega já remontado como borabot://
