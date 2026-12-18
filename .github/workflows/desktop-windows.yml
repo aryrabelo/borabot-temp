@@ -1,0 +1,222 @@
+name: Desktop Windows
+
+# O app "Bora.Bot" para Windows (desktop/README.md, seção Windows): build de teste, só à mão, nunca por PR. Um job
+# Linux monta a árvore com a marca (desktop/aplicar.sh, a partir da tag do agentes-chat/agentes-chat) e a passa como
+# artefato aos jobs Windows, que fazem os sidecars como o job `windows` do .github/workflows/desktop.yml do upstream e o
+# instalador NSIS. As mesmas decisões do app de Mac: servidor fixo, só o esquema borabot, updater desligado, sem
+# servidor local empacotado (sem o tauri.native.conf.json), relatório de problema desligado, ícones do sapo. Sem
+# certificado: o instalador sai sem assinatura (o SmartScreen avisa). Saída: o artefato do run
+# bora-bot-windows-<arch>, com Bora.Bot_<versão>_<arch>-setup.exe e o .sha256; nada vai para release.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag do agentes-chat (vazio = a do UPSTREAM)"
+        type: string
+        required: false
+      versao:
+        description: "Versão do app, x.y.z (vazio = a do desktop/aplicar.sh)"
+        type: string
+        required: false
+      arm64:
+        description: "Também o instalador ARM64 (runner windows-11-arm)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: desktop-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  arvore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      versao: ${{ steps.tag.outputs.versao }}
+      matriz: ${{ steps.tag.outputs.matriz }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Tag, versão e arquiteturas
+        id: tag
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          VERSAO: ${{ inputs.versao }}
+          ARM64: ${{ inputs.arm64 }}
+        run: |
+          TAG=${TAG:-$(sed -n 's/^TAG=//p' UPSTREAM)}
+          VERSAO=${VERSAO:-$(sed -nE 's/^VERSAO=\$\{BORABOT_DESKTOP_VERSAO:-(.*)\}$/\1/p' desktop/aplicar.sh)}
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag inválida: $TAG"; exit 1; }
+          [[ $VERSAO =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::versão inválida: $VERSAO"; exit 1; }
+          # A x64 baseline: há CPUs x64 sem AVX2. O agent-browser não tem build ARM para Windows: o ARM roda o x64 emulado.
+          MATRIZ='[{"arch":"x64","triple":"x86_64-pc-windows-msvc","bun":"bun-windows-x64-baseline","browser":"win32-x64","runner":"windows-latest"}'
+          if [ "$ARM64" = true ]; then
+            MATRIZ+=',{"arch":"arm64","triple":"aarch64-pc-windows-msvc","bun":"bun-windows-arm64","browser":"win32-x64","runner":"windows-11-arm"}'
+          fi
+          {
+            echo "tag=$TAG"
+            echo "versao=$VERSAO"
+            echo "matriz=$MATRIZ]"
+          } >> "$GITHUB_OUTPUT"
+          echo "$TAG, versão $VERSAO"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: agentes-chat/agentes-chat
+          ref: ${{ steps.tag.outputs.tag }}
+          path: upstream
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: upstream/package.json
+
+      # Sem o tiffutil (só macOS) o aplicar.sh pula o fundo do .dmg; o resto (trocas, conferências, ícones, figuras do
+      # instalador, typecheck) é o mesmo do app de Mac.
+      - name: Montar a árvore com a marca
+        shell: bash
+        env:
+          CHAT_UPSTREAM_CLONE: ${{ github.workspace }}/upstream
+          BORABOT_DESKTOP_VERSAO: ${{ steps.tag.outputs.versao }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: desktop/aplicar.sh --destino "$RUNNER_TEMP/arvore" "$TAG"
+
+      # Sem node_modules: o Windows instala os seus (binários nativos de outro sistema).
+      - name: Empacotar a árvore
+        shell: bash
+        run: tar --exclude=node_modules -czf "$RUNNER_TEMP/arvore.tgz" -C "$RUNNER_TEMP/arvore" .
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: arvore
+          path: ${{ runner.temp }}/arvore.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  windows:
+    needs: arvore
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.arvore.outputs.matriz) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: arvore
+    env:
+      BIN_DIR: apps/desktop/src-tauri/binaries
+      RELEASE: apps/desktop/src-tauri/target/release
+      VERSAO: ${{ needs.arvore.outputs.versao }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: arvore
+
+      - name: Abrir a árvore
+        working-directory: .
+        run: mkdir arvore && tar -xzf arvore.tgz -C arvore && rm arvore.tgz
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: arvore/package.json
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: arvore/apps/desktop/src-tauri -> target
+
+      - run: bun install --frozen-lockfile
+
+      # O nome de sidecar do Tauri: `<nome>-<triplo>.exe`.
+      - name: Compilar o runner
+        run: |
+          mkdir -p "$BIN_DIR"
+          RUNNER="$BIN_DIR/agentes-runner-${{ matrix.triple }}.exe"
+          bun build --compile --target=${{ matrix.bun }} apps/server/runner/main.ts --outfile "$RUNNER"
+          "$RUNNER" --version
+          echo '{"text":"git push origin main","how":"ask","code":false}' | "$RUNNER" script-check | grep -q '"pushes":\['
+
+      - name: Baixar o agent-browser
+        run: |
+          read -r AB_VERSION ASSET SHA < <(bun -e '
+            import { AGENT_BROWSER_SHA256, AGENT_BROWSER_VERSION, agentBrowserAsset } from "./packages/adapters/src/machine-protocol.ts";
+            console.log([AGENT_BROWSER_VERSION, agentBrowserAsset("${{ matrix.browser }}"), AGENT_BROWSER_SHA256["${{ matrix.browser }}"]].join(" "));
+          ')
+          OUT="$BIN_DIR/agent-browser-${{ matrix.triple }}.exe"
+          curl -fsSL --retry 3 -o "$OUT" "https://github.com/vercel-labs/agent-browser/releases/download/v$AB_VERSION/$ASSET"
+          echo "$SHA  $OUT" | sha256sum -c -
+          "$OUT" --version
+
+      - name: Baixar o agent-desktop
+        run: |
+          bun apps/desktop/scripts/fetch-agent-desktop.ts "$BIN_DIR" ${{ matrix.triple }}
+          "$BIN_DIR/agent-desktop-${{ matrix.triple }}.exe" --version
+
+      # Sem o tauri.native.conf.json: o app não leva o servidor local. O tauri.windows.conf.json do upstream (NSIS, o
+      # installer.nsi, as figuras do aplicar.sh) entra sozinho no Windows. Sem chave do updater: o aplicar.sh liga os
+      # artefatos de update para o Mac (.app.tar.gz + .sig), e aqui o --config (JSON Merge Patch) os desliga, senão o
+      # Tauri pede a TAURI_SIGNING_PRIVATE_KEY para assinar o instalador. O target em cache pode trazer o instalador de
+      # outra versão: só o deste build fica.
+      - name: Construir o instalador (NSIS)
+        working-directory: arvore/apps/desktop
+        run: |
+          rm -rf src-tauri/target/release/bundle
+          bun run tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      # O que o instalador põe ao lado do app (os sidecars e as licenças, sem o servidor local) e o executável: nada do
+      # endereço, do id ou da telemetria do agentes.chat, e o servidor do build presente; no script do NSIS que o Tauri
+      # gerou (fora os comentários), o nome Bora.Bot, o esquema borabot e nenhum agentes.chat ou agenteschat.
+      - name: Conferir
+        run: |
+          falha() { echo "::error::$*"; exit 1; }
+          for f in agentes-runner.exe agent-browser.exe agent-desktop.exe LICENSE NOTICE licenses/agent-browser/LICENSE \
+            licenses/agent-desktop/LICENSE licenses/bun/LICENSE.md; do
+            test -s "$RELEASE/$f" || falha "o app não traz $f"
+          done
+          for f in server web licenses/npm; do
+            test ! -e "$RELEASE/$f" || falha "o app traz o servidor local ($f)"
+          done
+          SERVIDOR=$(sed -nE 's/^pub const CLOUD: &str = "(.*)";\r?$/\1/p' apps/desktop/src-tauri/src/servers.rs)
+          test -n "$SERVIDOR" || falha "não achei o CLOUD em servers.rs"
+          EXES=()
+          for exe in "$RELEASE"/*.exe; do
+            case ${exe##*/} in agentes-runner.exe | agent-browser.exe | agent-desktop.exe) ;; *) EXES+=("$exe") ;; esac
+          done
+          ((${#EXES[@]})) || falha "não achei o executável do app em $RELEASE"
+          for exe in "${EXES[@]}"; do
+            SOBRA=$(grep -aoE 'app\.agentes\.chat|chat\.agentes\.desktop|telemetry\.agentes\.chat' "$exe" | sort -u || true)
+            test -z "$SOBRA" || falha "$exe cita o agentes.chat: $SOBRA"
+            grep -qaF "$SERVIDOR" "$exe" || falha "$exe não cita $SERVIDOR"
+          done
+          NSI="$RELEASE/nsis/${{ matrix.arch }}/installer.nsi"
+          test -s "$NSI" || falha "não achei $NSI"
+          CODIGO=$(perl -ne 's/^\xEF\xBB\xBF// if $. == 1; print unless /^\s*;/' "$NSI")
+          SOBRA=$(grep -nE 'agentes\.chat|agenteschat' <<<"$CODIGO" || true)
+          test -z "$SOBRA" || falha "o instalador cita o agentes.chat: $SOBRA"
+          grep -qF '!define PRODUCTNAME "Bora.Bot"' <<<"$CODIGO" || falha "o instalador não se chama Bora.Bot"
+          grep -F '!define MANUFACTURER' <<<"$CODIGO"
+          grep -qF 'borabot' <<<"$CODIGO" || falha "o instalador não registra o esquema borabot"
+          echo "ok: ${EXES[*]}, servidor $SERVIDOR"
+
+      - name: Nomear o instalador e o checksum
+        run: |
+          SRC=$(ls apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe)
+          [ "$(wc -l <<<"$SRC")" = 1 ] || { echo "::error::esperado um instalador: $SRC"; exit 1; }
+          NOME="Bora.Bot_${VERSAO}_${{ matrix.arch }}-setup.exe"
+          mkdir -p "$GITHUB_WORKSPACE/saida"
+          cp "$SRC" "$GITHUB_WORKSPACE/saida/$NOME"
+          (cd "$GITHUB_WORKSPACE/saida" && sha256sum "$NOME" > "$NOME.sha256" && cat "$NOME.sha256")
+          ls -l "$GITHUB_WORKSPACE/saida"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bora-bot-windows-${{ matrix.arch }}
+          path: saida/*
+          if-no-files-found: error
+          retention-days: 14

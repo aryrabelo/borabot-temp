@@ -3,15 +3,14 @@
 # (~/Sites/personal-team/agentic-platform/mobile/marca/sapo-mestre.png, 1254x1254, fundo preto),
 # com os nomes, tamanhos e formatos dos originais de apps/web/public do agentes.chat v0.1.8
 # (6576de5), mais os do manifesto do PWA (icon-192.png e icon-maskable-512.png, v0.1.16). marca/marca.mjs copia
-# cada arquivo daqui para o mesmo caminho do dist. Os PNG gerados
+# cada arquivo daqui para o mesmo caminho do dist. Também as artes do computador da nuvem (marca/runner/) e as que
+# vão em /rostos/ (marca/rostos/*-recorte.png e computador-*.png, marca/rostos.mjs). Os PNG gerados
 # ficam versionados; rode de novo só quando a arte mudar. Precisa de ImageMagick 7 (`magick`).
 # Saída determinística: PNG sem chunks de data/hora; ICO montado à mão com os PNG embutidos.
 #
 #   marca/gerar-icones.sh [caminho/do/sapo-mestre.png]
 #
-# Fica de fora, de propósito: app-icons/night-sky.png (o céu do ícone "Night" sem o agente, fundo
-# onde o app desenha o agente do workspace; não tem a marca do agentes.chat).
-# Também fora: email/sky-band.png, email/sky.png e email/shield.png, a faixa de céu de feltro com o sapo espiando e o
+# Fica de fora: email/sky-band.png, email/sky.png e email/shield.png, a faixa de céu de feltro com o sapo espiando e o
 # escudo de feltro, composições em magick (rascunho sem IA, fibras de ruído sem semente) aprovadas em 2026-11-30 e
 # gravadas aqui uma vez, sem data/hora; trocar pela arte final quando houver.
 set -euo pipefail
@@ -36,7 +35,7 @@ command -v magick >/dev/null || { echo "gerar-icones.sh: FAIL: falta magick (Ima
 
 # Intermediários no scratch descartável (o disk-sweep limpa ~/Sites/temp-files).
 TMP="$HOME/Sites/temp-files/$(date +%Y%m%d-%H%M%S)-gerar-icones-$$"
-mkdir -p "$TMP" "$SAIDA/app-icons" "$SAIDA/email"
+mkdir -p "$TMP" "$SAIDA/app-icons" "$SAIDA/email" "$SAIDA/onboarding"
 touch "$TMP/.descartavel"
 
 png() { # png <PNG24|PNG32> <saida> <entrada e operações...>: sem data/hora (mesmos bytes a cada execução)
@@ -182,6 +181,117 @@ agent-rose generico 64x64
 MAPA
 arredondar "$MESTRE" 176 "$SAIDA/email/avatar.png"
 
+# E-mails de computador e de celular (2026-12-11): computer.png (124x168, COMPUTER do layout.ts), phone.png e
+# phone-off.png (116x168, HANDSET) sem pixel: gabinete claro com a tela da noite e a cabeça do sapo, e o celular com o
+# céu e o sapo espiando (ou apagado). Desenhados a 4x e reduzidos. Rascunho plano em magick, aprovado pelo Ary; a arte
+# final está proposta na issue das artes para IA.
+magick "$TMP/sapo.png" -trim +repage -gravity north -crop 100%x55%+0+0 +repage "$TMP/cabeca.png"
+GRADE=""
+for y in 360 410 460 510; do for x in 96 144 192 240 288 336 384; do GRADE+="circle $x,$y $((x + 9)),$y "; done; done
+png PNG32 "$SAIDA/email/computer.png" -size 496x672 xc:none -fill '#c9c8c1' -draw 'roundrectangle 24,8 472,664 40,40' \
+  -fill '#efefec' -draw 'roundrectangle 24,8 460,648 40,40' -fill "$TINTA" -draw 'roundrectangle 72,72 412,300 18,18' \
+  \( -size 320x208 "gradient:$NOITE_BAIXO-$NOITE_ALTO" \) -geometry +82+82 -compose over -composite \
+  \( "$TMP/cabeca.png" -resize 220x \) -gravity north -geometry -6+150 -compose over -composite -gravity northwest \
+  -fill '#b9b9b4' -draw "$GRADE" -fill '#1d6338' -draw 'circle 380,600 392,600' -resize 124x168
+celular() { # celular <saida> <operações da tela...>: moldura de 464x672 reduzida a 116x168
+  local saida=$1
+  shift
+  png PNG32 "$saida" -size 464x672 xc:none -fill '#9a9a94' -draw 'roundrectangle 452,170 464,260 4,4' \
+    -fill "$TINTA" -draw 'roundrectangle 8,8 452,664 56,56' "$@" \
+    -gravity northwest -fill "$TINTA" -draw 'roundrectangle 196,40 268,60 10,10' -resize 116x168
+}
+celular "$SAIDA/email/phone.png" \
+  \( -size 412x620 "gradient:#4a90ff-#d2e6fd" \( -size 412x620 xc:none -fill white -draw 'roundrectangle 0,0 411,619 40,40' \) \
+  -compose copy_opacity -composite \) -geometry +26+26 -compose over -composite \
+  \( "$TMP/cabeca.png" -resize 300x \) -gravity south -geometry -4+40 -compose over -composite
+celular "$SAIDA/email/phone-off.png" -fill '#1f1f1e' -draw 'roundrectangle 26,26 437,645 40,40'
+
+# Sem pixel (2026-12-11, aprovados pelo Ary): app-icons/night-sky.png (512x512), o céu do ícone "Night" onde o app
+# desenha o agente do workspace, sem agente: a noite dos ícones com um brilho azul no meio e estrelas redondas; e
+# onboarding/person-31.jpg (112x112), a pessoa "você" da prévia do time: o rosto de feltro genérico de marca/rostos/
+# sobre o roxo do original.
+ESTRELAS=""
+for estrela in 70,70,3 264,38,2 440,86,3 56,296,2 456,408,3 152,456,2 360,456,2 400,200,1.5 120,180,1.5; do
+  IFS=, read -r x y raio <<<"$estrela"
+  ESTRELAS+="circle $x,$y $(awk "BEGIN{print $x + $raio}"),$y "
+done
+png PNG24 "$SAIDA/app-icons/night-sky.png" -size 512x512 "gradient:$NOITE_ALTO-$NOITE_BAIXO" \
+  \( -size 512x512 'radial-gradient:#1d4f86-none' -alpha set -channel A -evaluate multiply 0.55 +channel \) \
+  -compose over -composite -fill '#cfe3ff' -draw "$ESTRELAS" -alpha off
+magick "$MARCA_DIR/rostos/generico.webp" -alpha set -bordercolor black -border 1 -fuzz 8% -fill none \
+  -draw 'color 0,0 floodfill' -shave 1x1 \( +clone -alpha extract -morphology Erode Disk:1 \) \
+  -compose copy_opacity -composite "PNG32:$TMP/pessoa.png"
+magick -size 192x192 xc:'#8f78e6' "$TMP/pessoa.png" -compose over -composite -resize 112x112 -strip -quality 90 \
+  "$SAIDA/onboarding/person-31.jpg"
+
+# Onda 4 sem pixel (2026-12-11, aprovados pelo Ary; os nomes e caminhos em marca/rostos.mjs, servidos em /rostos/):
+# - <rosto>-recorte.png (192x192): o rosto de feltro sem o preto do fundo (floodfill da borda, como a pessoa acima, mas
+#   com fuzz de 1%: com 8% o floodfill come o cabelo e a roupa escuros que tocam a borda), o que vai sobre outro fundo:
+#   o ícone do app com o agente e a autonomia da missão.
+# - computador-<mac|windows|linux>-<online|paused|offline>.png (altura 192): o retrato liso do computador no lugar do
+#   canvas em pixels (ComputerPortrait), desenhado a 4x: o notebook, o monitor e o gabinete do e-mail, com a tela do céu e
+#   a cabeça do sapo quando ligado, a mesma escurecida quando pausado, e apagada quando desligado.
+for rosto in braco-direito conteudo vendas atendimento financas operacoes desenvolvimento generico; do
+  png PNG32 "$MARCA_DIR/rostos/$rosto-recorte.png" "$MARCA_DIR/rostos/$rosto.webp" -alpha set -bordercolor black -border 1 \
+    -fuzz 1% -fill none -draw 'color 0,0 floodfill' -shave 1x1 \( +clone -alpha extract -morphology Erode Disk:1 \) \
+    -compose copy_opacity -composite
+done
+tela() { # tela <largura> <altura> <estado> <saida>
+  case $3 in
+    offline) magick -size "$1x$2" xc:'#1f1f1e' "$4" ;;
+    paused) magick -size "$1x$2" "gradient:#4a90ff-#d2e6fd" \( "$TMP/cabeca.png" -resize "$(($1 * 55 / 100))x" \) \
+      -gravity south -compose over -composite -fill "$NOITE_ALTO" -colorize 45% "$4" ;;
+    *) magick -size "$1x$2" "gradient:#4a90ff-#d2e6fd" \( "$TMP/cabeca.png" -resize "$(($1 * 55 / 100))x" \) \
+      -gravity south -compose over -composite "$4" ;;
+  esac
+}
+for estado in online paused offline; do
+  tela 424 298 "$estado" "$TMP/tela-mac.png"
+  magick -size 576x400 xc:none -fill '#c9c8c1' -draw 'roundrectangle 64,8 512,330 22,22' -fill "$TINTA" \
+    -draw 'roundrectangle 72,16 504,322 16,16' "$TMP/tela-mac.png" -geometry +76+20 -compose over -composite \
+    -fill '#dcdbd5' -draw 'path "M 24,340 L 552,340 L 576,372 Q 576,384 560,384 L 16,384 Q 0,384 0,372 Z"' \
+    -fill '#b9b9b4' -draw 'roundrectangle 240,340 336,352 6,6' "$TMP/mac-$estado.png"
+  tela 440 264 "$estado" "$TMP/tela-windows.png"
+  magick -size 496x448 xc:none -fill "$TINTA" -draw 'roundrectangle 8,8 488,312 20,20' "$TMP/tela-windows.png" \
+    -geometry +28+28 -compose over -composite -fill '#c9c8c1' -draw 'rectangle 224,312 272,392' \
+    -fill '#dcdbd5' -draw 'roundrectangle 136,388 360,416 12,12' "$TMP/windows-$estado.png"
+  tela 320 208 "$estado" "$TMP/tela-linux.png"
+  luz='#1d6338'
+  [[ $estado == offline ]] && luz='#b9b9b4'
+  magick -size 496x672 xc:none -fill '#c9c8c1' -draw 'roundrectangle 24,8 472,664 40,40' -fill '#efefec' \
+    -draw 'roundrectangle 24,8 460,648 40,40' -fill "$TINTA" -draw 'roundrectangle 72,72 412,300 18,18' \
+    "$TMP/tela-linux.png" -geometry +82+82 -compose over -composite -fill '#b9b9b4' -draw "$GRADE" -fill "$luz" \
+    -draw 'circle 380,600 392,600' "$TMP/linux-$estado.png"
+  for tipo in mac windows linux; do
+    png PNG32 "$MARCA_DIR/rostos/computador-$tipo-$estado.png" "$TMP/$tipo-$estado.png" -resize x192
+  done
+done
+
+# Computador da nuvem (marca/runner/, que marca/marca.mjs põe em base64 no runner/agentes-runner.mjs): o botão do menu
+# do XFCE (32x32), o mestre arredondado; o papel de parede (1280x900), céu em degradê com o sapo espiando no canto e
+# o botão com o nome embaixo à esquerda, no lugar do logo do agentes.chat. Aprovados pelo Ary em 2026-12-11.
+mkdir -p "$MARCA_DIR/runner"
+png PNG32 "$MARCA_DIR/runner/desktop-mark.png" "$MESTRE" -resize 32x32 \
+  \( -size 32x32 xc:none -fill white -draw 'roundrectangle 0,0 31,31 7,7' \) -compose copy_opacity -composite
+magick -background none -fill "$TINTA" -font "$FONTE" -pointsize 24 "label:$NOME" "$TMP/nome-24.png"
+png PNG24 "$MARCA_DIR/runner/desktop-wallpaper.png" -size 1280x900 "gradient:#4a90ff-#d2e6fd" \
+  \( "$TMP/sapo.png" -background none -rotate -14 -resize 460x460 \) -gravity southeast -geometry -40-90 -compose over -composite \
+  "$MARCA_DIR/runner/desktop-mark.png" -gravity southwest -geometry +38+16 -compose over -composite \
+  "$TMP/nome-24.png" -gravity southwest -geometry +78+17 -compose over -composite -alpha off
+# A área de trabalho em repouso do computador da nuvem (computer/desktop-rest.png, 1280x900, v0.1.31: a imagem que o
+# painel mostra no lugar da tela quando não há o que ver): o papel de parede acima e a barra de apps do upstream, com o
+# sapo no lugar do ícone do agentes.chat; o globo, a pasta e o terminal redesenhados lisos, nas mesmas posições.
+mkdir -p "$SAIDA/computer"
+png PNG24 "$SAIDA/computer/desktop-rest.png" "$MARCA_DIR/runner/desktop-wallpaper.png" \
+  -fill '#f9fcff' -draw 'roundrectangle 541,845 738,892 16,16' \
+  \( "$MARCA_DIR/runner/desktop-mark.png" -resize 28x28 \) -geometry +557+855 -compose over -composite \
+  -fill '#4a90e2' -draw 'circle 617,869 617,855' \
+  -fill none -stroke white -strokewidth 1.5 -draw 'ellipse 617,869 6,14 0,360' -draw 'line 603,869 631,869' \
+  -draw 'line 605,862 629,862' -draw 'line 605,876 629,876' -stroke none \
+  -fill '#4a90e2' -draw 'roundrectangle 649,857 661,863 2,2' -fill '#6aaeef' -draw 'roundrectangle 649,860 677,882 3,3' \
+  -fill '#2a2d33' -draw 'roundrectangle 695,855 723,883 6,6' \
+  -fill none -stroke white -strokewidth 2 -draw 'polyline 701,862 706,867 701,872' -draw 'line 708,874 716,874' \
+  -stroke none -alpha off
 # Cartão de compartilhamento (1200x630): o sapo à direita, o nome e o lema à esquerda.
 png PNG24 "$SAIDA/og.png" -size 1200x630 xc:black \
   \( "$TMP/sapo.png" -resize 560x560 \) -gravity southeast -geometry +0+0 -compose over -composite \

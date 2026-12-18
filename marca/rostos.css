@@ -8,6 +8,7 @@
  * rosto do braço direito, com o mesmo anel.
  * Estado: pensando ou escrevendo (ac-avatar--running), um halo que pulsa no anel, parado com movimento reduzido;
  * dormindo (sem plano ou orçamento), o rosto esmaecido.
+ * Também, com os trechos de marca/rostos.mjs: a figurinha do agente, o computador liso e a autonomia da missão.
  */
 
 /* ── O roxo do anel: violeta azulado, contraste de 4,3:1 no fundo claro e de 6,5:1 no escuro. O halo (forte no início
@@ -88,6 +89,47 @@
 .ac-avatar.ac-avatar--agent.ac-avatar--sleeping[data-rosto] {
   filter: grayscale(0.7);
   opacity: 0.75;
+}
+
+/* ── A figurinha do agente (AgentSticker, trecho figurinha-rosto): o rosto de feltro redondo, com o anel roxo, no
+   tamanho dela (120 px no chat; 18 px no aviso de entrada, com o anel de 1,5 px que o trecho põe no style). O tema
+   esconde o .ac-sticker (o canvas); este ganha dele. As figurinhas do estado vazio e da tela de erro seguem escondidas
+   pelas regras abaixo, que vêm depois. ── */
+.ac-sticker[data-rosto] {
+  display: block;
+  border-radius: 50%;
+  background: var(--raised) center / cover no-repeat;
+  box-shadow: inset 0 0 0 var(--bora-rosto-anel, 3px) var(--bora-rosto-roxo);
+}
+
+/* ── O computador liso (ComputerPortrait, trecho computador-liso): a arte em rostos/, sem o pixelado do canvas. ── */
+img.ac-computer {
+  image-rendering: auto;
+  object-fit: contain;
+}
+
+/* ── Autonomia da missão (trecho autonomia-rosto): o rosto recortado do agente num círculo lilás e, no canto, o selo
+   de linha do modo (pergunta sempre: "?"; só o que é arriscado: escudo; não pergunta: raio), como o rascunho aprovado
+   (selo de 72 no quadro de 176). O recorte de cada rosto vem nas regras geradas no fim. ── */
+.ac-autonomy[data-rosto] {
+  position: relative;
+  border-radius: 50%;
+  background: #ece6ff center / cover no-repeat;
+}
+.ac-autonomy[data-rosto]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: center / 100% no-repeat;
+}
+.ac-autonomy[data-rosto][data-kind="always"]::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 176 176'%3E%3Ccircle cx='140' cy='140' r='36' fill='white' stroke='%23151514' stroke-width='5'/%3E%3Cpath d='M128 130Q128 118 140 118Q152 118 152 129Q152 136 140 140L140 146' fill='none' stroke='%23151514' stroke-width='6'/%3E%3Ccircle cx='140' cy='158' r='3.5' fill='%23151514'/%3E%3C/svg%3E");
+}
+.ac-autonomy[data-rosto][data-kind="low_risk_auto"]::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 176 176'%3E%3Ccircle cx='140' cy='140' r='36' fill='white' stroke='%23151514' stroke-width='5'/%3E%3Cpath d='M140 118L156 124L156 138Q156 152 140 160Q124 152 124 138L124 124Z' fill='none' stroke='%23151514' stroke-width='6'/%3E%3C/svg%3E");
+}
+.ac-autonomy[data-rosto][data-kind="never"]::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 176 176'%3E%3Ccircle cx='140' cy='140' r='36' fill='white' stroke='%23151514' stroke-width='5'/%3E%3Cpath d='M144 116L128 142L142 142L136 164L154 134L140 134Z' fill='none' stroke='%23151514' stroke-width='6'/%3E%3C/svg%3E");
 }
 
 /* ── Estado vazio com agente (EmptyState agent=): o rosto do braço direito no lugar do adesivo e do brilho em pixels.

@@ -4,7 +4,7 @@
 #
 #   desktop/aplicar.sh [--destino PASTA] [TAG]
 #
-# TAG: padrão v0.1.28 (a do deploy). PASTA: nova (ou vazia); padrão ~/Sites/temp-files/<ts>-desktop-bora.
+# TAG: padrão o TAG do UPSTREAM (o pin do deploy). PASTA: nova (ou vazia); padrão ~/Sites/temp-files/<ts>-desktop-bora.
 # Env: CHAT_UPSTREAM_CLONE (clone do agentes-chat/agentes-chat com a tag),
 #      BORABOT_DESKTOP_SERVIDOR (o servidor do app: https://host; padrão https://app.bora.bot),
 #      BORABOT_DESKTOP_VERSAO (versão do app, linha própria; padrão 0.2.0).
@@ -45,7 +45,7 @@ uso() {
 }
 
 DESTINO=
-TAG=v0.1.28
+TAG=$(sed -n 's/^TAG=//p' "$DESKTOP_DIR/../UPSTREAM")
 while (($#)); do
   case $1 in
     --destino) [[ -n ${2:-} ]] || falha "--destino sem valor"; DESTINO=$2; shift 2 ;;
@@ -133,7 +133,7 @@ trocar src-tauri/src/main_window.rs '.title("agentes.chat")' ".title(\"$NOME\")"
 trocar src-tauri/src/main_window.rs $'title.starts_with("agentes.chat ·") {\n        "agentes.chat"' \
   $'title.starts_with("'"$NOME"$' ·") {\n        "'"$NOME"'"' 1
 trocar src-tauri/src/main_window.rs '{now:x};agentes.chat;' "{now:x};$NOME;" 1
-trocar src-tauri/Info.plist '<string>agentes.chat uses' "<string>$NOME uses" 1
+trocar src-tauri/Info.plist '<string>agentes.chat uses' "<string>$NOME uses" 2
 trocar src-tauri/src/notch.rs '.title("agentes.chat")' ".title(\"$NOME\")" 1
 trocar src-tauri/Cargo.toml 'description = "agentes.chat for' "description = \"$NOME for" 1
 trocar src-tauri/src/tray.rs '.tooltip("agentes.chat")' ".tooltip(\"$NOME\")" 2
@@ -141,6 +141,14 @@ trocar src-tauri/src/tray.rs '_ => "agentes.chat".into(),' "_ => \"$NOME\".into(
 trocar src-tauri/src/tray.rs 'format!("agentes.chat · {said}")' "format!(\"$NOME · {said}\")" 1
 trocar src-tauri/src/menus.rs 'server_name(server, "agentes.chat",' "server_name(server, \"$NOME\"," 1
 trocar src-tauri/src/graphics.rs 'format!("agentes.chat {version} · {system}")' "format!(\"$NOME {version} · {system}\")" 1
+# A página que o navegador mostra quando a volta de um conector chega a este computador sem ninguém esperando
+# (oauth_relay.rs, desde a v0.1.30): "cole o endereço no agentes.chat", nos 14 idiomas. O turco declina o nome
+# ("agentes.chat'e"; "Bot" pede 'a); os outros 13 levam o nome solto.
+trocar src-tauri/src/oauth_relay.rs "agentes.chat'e yapıştır" "$NOME'a yapıştır" 1
+achou=$(perl -ne '$n += () = /$ENV{MARCA_SOLTA}/g if /^    \("[a-z]{2}", "/; END { print $n + 0 }' \
+  "$D/src-tauri/src/oauth_relay.rs")
+[[ $achou == 13 ]] || falha "oauth_relay.rs: \"agentes.chat\" aparece $achou vez(es) nas linhas do NOT_HERE, esperado 13"
+NOME=$NOME perl -pi -e 's/$ENV{MARCA_SOLTA}/$ENV{NOME}/g if /^    \("[a-z]{2}", "/' "$D/src-tauri/src/oauth_relay.rs"
 trocar src/control/server.ts 'CLOUD_SERVER ? "agentes.chat" :' "CLOUD_SERVER ? \"$NOME\" :" 1
 trocar src/control/client.ts '"agentes.chat stopped on this computer"' "\"$NOME stopped on this computer\"" 1
 trocar src/layer/first-run/Welcome.tsx $'<BrandFace size="sm" />\n        agentes.chat\n' \

@@ -1,11 +1,11 @@
 diff --git a/apps/desktop/src/ui/bits.tsx b/apps/desktop/src/ui/bits.tsx
-index d1afc23..68b030b 100644
+index 5a321c5..fd99b33 100644
 --- a/apps/desktop/src/ui/bits.tsx
 +++ b/apps/desktop/src/ui/bits.tsx
-@@ -6,7 +6,6 @@ import {
+@@ -5,7 +5,6 @@ import {
+   type AgentState,
    Avatar,
    Button,
-   Chip,
 -  ComputerPortrait,
    type ComputerState,
    CountChip,

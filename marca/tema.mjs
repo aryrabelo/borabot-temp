@@ -6,11 +6,12 @@
 //   (apps/server/src/app.ts, APP_CSP) não restringe style-src.
 // - Âncoras: cada classe e cada variável do upstream que o tema.css usa tem de existir no CSS do dist, e cada atributo
 //   data-* no CSS ou no JS; a ausência de uma é falha (o upstream renomeou). Variáveis --bora-* são do próprio tema.
-// - Padrão sem bolhas (TRECHOS_TEMA): DM e canal de workspace pessoal abrem em linhas planas (`left`) para quem não
+// - Padrão sem bolhas (TRECHOS_TEMA): DM e canal abrem em linhas planas (`left`) para quem não
 //   escolheu um estilo. Quem escolheu em Configurações fica com o dele (chatLookOf usa a escolha antes do padrão).
 // - Sem pixel (TRECHOS_TEMA, com o CSS do tema): o agente da home do Código no modo plano (o avatar, sem os cubos em
 //   WebGL), o cursor do agente numa seta lisa, no lugar da seta em grade, e o "Trocar a sua foto" do fim do onboarding
-//   abrindo o envio de foto, não o editor do retrato em pixels.
+//   abrindo o envio de foto, não o editor do retrato em pixels; na revisão das ferramentas de um conector, o sapo no
+//   lugar do agente feliz e os níveis em cor lisa (revisao-sapo, niveis-lisos).
 // - Tema claro por padrão, como num chat de trabalho (BOOT_DE -> BOOT_PARA no index.html e os trechos do chunk theme):
 //   quem não escolheu abre no claro, não no do sistema. "Sistema" passa a ser guardado ("system" em agentes.theme)
 //   para continuar valendo; antes, escolhê-lo apagava a chave, o que agora daria claro.
@@ -22,8 +23,9 @@ export const TEMA_CSS = fileURLToPath(new URL('./tema.css', import.meta.url));
 export const MARCA_TEMA = 'data-marca="tema"';
 const PROPRIA = /^--bora-/;
 
-// Trechos de packages/client/src/lib/chat-look.ts, apps/web/src/lib/theme.tsx, apps/web/src/components/code/CodeHomeAgent.tsx
-// e apps/web/src/components/browser/AgentCursor.tsx, cada um exatamente 1 vez nos .js (como trechosFront).
+// Trechos de packages/client/src/lib/chat-look.ts, apps/web/src/lib/theme.tsx, apps/web/src/components/code/CodeHomeAgent.tsx,
+// apps/web/src/components/browser/AgentCursor.tsx, CelebrateStep.tsx e packages/ui/src/components/ToolPixels.tsx, cada
+// um exatamente 1 vez nos .js (como trechosFront).
 export const TRECHOS_TEMA = [
   {
     id: 'dm-sem-bolhas',
@@ -32,22 +34,24 @@ export const TRECHOS_TEMA = [
     troca: () => '.dmStyle??`left`',
   },
   {
-    id: 'canal-pessoal-sem-bolhas',
-    fonte: 'packages/client/src/lib/chat-look.ts (defaultChannelStyle: PERSONAL_CHANNEL_STYLE)',
-    padrao: /([\w$]+)=\(([\w$]+)=!1,([\w$]+)=`web`\)=>\2\?[\w$]+:\3===`phone`\?([\w$]+):([\w$]+)(?=;function)/g,
-    troca: (_, funcao, pessoal, superficie, celular, web) => `${funcao}=(${pessoal}=!1,${superficie}=\`web\`)=>${superficie}===\`phone\`?${celular}:${web}`,
+    // Desde a v0.1.31 o upstream abre todo canal em bolhas (DEFAULT_CHANNEL_STYLE), sem o caso do workspace pessoal nem
+    // o do celular: o canal sem escolha volta às linhas planas, como a DM.
+    id: 'canal-sem-bolhas',
+    fonte: 'packages/client/src/lib/chat-look.ts (chatLookOf: channelStyle ?? DEFAULT_CHANNEL_STYLE)',
+    padrao: /\.channelStyle\?\?`bubbles`/g,
+    troca: () => '.channelStyle??`left`',
   },
   {
     id: 'tema-claro-por-padrao',
     fonte: 'apps/web/src/lib/theme.tsx (readPreference: sem escolha salva, "system")',
-    arquivo: /^assets\/theme-[\w-]{8}\.js$/,
+    arquivo: /^assets\/workspace-[\w-]{8}\.js$/,
     padrao: /return ([\w$]+)===`light`\|\|\1===`dark`\?\1:`system`\}/g,
     troca: (_, e) => `return ${e}===\`light\`||${e}===\`dark\`||${e}===\`system\`?${e}:\`light\`}`,
   },
   {
     id: 'tema-sistema-guardado',
     fonte: 'apps/web/src/lib/theme.tsx (setPreference: "system" apagava a chave)',
-    arquivo: /^assets\/theme-[\w-]{8}\.js$/,
+    arquivo: /^assets\/workspace-[\w-]{8}\.js$/,
     padrao: /([\w$]+)===`system`\?([\w$]+)\.remove\(([\w$]+)\.theme\):\2\.set\(\3\.theme,\1\)/g,
     troca: (_, e, armazenamento, chaves) => `${armazenamento}.set(${chaves}.theme,${e})`,
   },
@@ -58,10 +62,13 @@ export const TRECHOS_TEMA = [
     troca: (original, _vista, plano) => `${plano}(!0);return;${original}`,
   },
   {
+    // Desde a v0.1.31 a seta é a grade AGENT_ARROW de 10x17 num <CursorPixels> (um pixel de CSS por célula, o tamanho
+    // da seta do sistema) com a classe brw-cur__arrow, que a posiciona e a encolhe no clique: a lisa fica com ela. As
+    // marcas do gesto ao lado (cursor de texto, setas da rolagem) continuam em grade.
     id: 'cursor-seta-lisa',
-    fonte: 'apps/web/src/components/browser/AgentCursor.tsx (CursorMark: AGENT_ARROW em <rect> com crispEdges)',
-    padrao: /\(0,([\w$]+)\.jsx\)\(`svg`,\{width:`16`,height:`24`,viewBox:`0 0 8 12`,shapeRendering:`crispEdges`,role:`presentation`,children:[\w$]+\.flatMap\([\w$]+\)\}\)/g,
-    troca: (_, jsx) => `(0,${jsx}.jsx)(\`svg\`,{width:\`16\`,height:\`24\`,viewBox:\`0 0 8 12\`,role:\`presentation\`,children:(0,${jsx}.jsx)(\`path\`,{className:\`brw-cur__body\`,d:\`${SETA_LISA}\`,style:{stroke:\`var(--site-paper)\`,strokeWidth:0.9,strokeLinejoin:\`round\`}})})`,
+    fonte: 'apps/web/src/components/browser/AgentCursor.tsx (CursorMark: <CursorPixels rows={AGENT_ARROW} className="brw-cur__arrow">)',
+    padrao: /\(0,([\w$]+)\.jsx\)\([\w$]+,\{rows:[\w$]+,className:`brw-cur__arrow`\}\)/g,
+    troca: (_, jsx) => `(0,${jsx}.jsx)(\`svg\`,{className:\`brw-cur__arrow\`,width:10,height:17,viewBox:\`0 0 10 17\`,role:\`presentation\`,children:(0,${jsx}.jsx)(\`path\`,{className:\`brw-cur__body\`,d:\`${SETA_LISA}\`,style:{stroke:\`var(--site-paper)\`,strokeWidth:1,strokeLinejoin:\`round\`}})})`,
   },
   {
     id: 'foto-sem-retrato-pixel',
@@ -69,9 +76,29 @@ export const TRECHOS_TEMA = [
     padrao: /icon:`smile`,onClick:\(\)=>([\w$]+)\(!0\)(?=,children:[\w$]+\(`onboarding\.celebrate\.yourPhoto`\)[\s\S]{0,200}?onUploadPhoto:\(\)=>\{\1\(!1\),([\w$]+)\(!0\)\})/g,
     troca: (_, _editor, envio) => `icon:\`smile\`,onClick:()=>${envio}(!0)`,
   },
+  {
+    // W26: o agente feliz do fim da revisão das ferramentas de um conector vira o sapo (/favicon.svg) num <img> com a
+    // classe e o ref do canvas: o useCanvas não acha getContext e não desenha. Host registrado: o canvas.
+    id: 'revisao-sapo',
+    fonte: 'packages/ui/src/components/ToolPixels.tsx (HappyAgent: <canvas class="ac-toolpx-agent">)',
+    arquivo: /^assets\/ConnectFlow-[\w-]{8}\.js$/,
+    padrao: /(([\w$]+)=[\w$]+\(`ac-toolpx-agent`,[\w$]+\)[\s\S]{0,120}?)\(0,([\w$]+)\.jsx\)\(`canvas`,\{ref:([\w$]+),className:\2,width:([\w$]+),height:\5\}\)/g,
+    troca: (_, antes, classe, jsx, ref, lado) => `${antes}(document.documentElement.hasAttribute(\`data-host\`)?(0,${jsx}.jsx)(\`canvas\`,{ref:${ref},className:${classe},width:${lado},height:${lado}}):(0,${jsx}.jsx)(\`img\`,{ref:${ref},className:${classe},src:\`/favicon.svg\`,alt:\`\`,width:${lado},height:${lado}}))`,
+  },
+  {
+    // ...e os blocos de nível (a barra de proporção, os quadradinhos de cada assunto e a legenda) ficam numa cor lisa, o
+    // primeiro tom do nível (o do agente em só consulta e muda coisas, a tinta em pede aprovação), no lugar do pontilhado;
+    // os quadradinhos de 6 px ganham cantos redondos, a barra e a legenda os arredonda o tema.css. Desligada (o contorno)
+    // fica. Host registrado: o pontilhado.
+    id: 'niveis-lisos',
+    fonte: 'packages/ui/src/components/ToolPixels.tsx (ditherRect)',
+    arquivo: /^assets\/ConnectFlow-[\w-]{8}\.js$/,
+    padrao: /(function [\w$]+\(([\w$]+),([\w$]+),([\w$]+),([\w$]+),([\w$]+),([\w$]+)\)\{)(for\(let ([\w$]+)=0;\9<\6;\9\+\+\)for\(let ([\w$]+)=0;\10<\5;\10\+\+\)\2\.fillStyle=\.78-\.56\*)/g,
+    troca: (_, inicio, g, x, y, largura, altura, tons, laco) => `${inicio}if(!document.documentElement.hasAttribute(\`data-host\`)){${g}.fillStyle=${tons}[0];${largura}===${altura}&&${largura}>4?(${g}.beginPath(),${g}.roundRect(${x},${y},${largura},${altura},${largura}/4),${g}.fill()):${g}.fillRect(${x},${y},${largura},${altura});return}${laco}`,
+  },
 ];
-// A seta do cursor do agente, no viewBox 8x12 da de grade (ponta no canto de cima), com a borda clara dela no stroke.
-export const SETA_LISA = 'M.6 .6V10.3L2.9 8.2L4.4 11.3L5.8 10.7L4.3 7.6H7.3Z';
+// A seta do cursor do agente, no viewBox 10x17 da de grade (ponta no canto de cima), com a borda clara dela no stroke.
+export const SETA_LISA = 'M.6 .6V13.4L3.3 10.9L5.9 16.4L7.9 15.5L5.4 10.2H9.4Z';
 
 export async function lerTema(caminho = TEMA_CSS) {
   const bytes = await readFile(caminho);

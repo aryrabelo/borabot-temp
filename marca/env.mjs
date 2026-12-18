@@ -12,8 +12,8 @@
 // - algum valor de env casar com os padrões da varredura (marca/varredura.mjs, PADROES e PADROES_EXATOS). "agentes"
 //   sozinho é o usuário e o banco do Postgres (DATABASE_URL) e não conta;
 // - uma variável aparecer duas vezes, ou o bloco `environment` do serviço não for um mapa `NOME: valor`;
-// - OUTBOUND_ALLOW_HOSTS não for só HOST_MAGPIE (a lista libera o nome em qualquer porta), ou o `extra_hosts` do serviço
-//   não for só `HOST_MAGPIE:${MAGPIE_BORA_IP:?}`;
+// - OUTBOUND_ALLOW_HOSTS não for exatamente HOSTS_PERMITIDOS, nessa ordem (a lista libera o nome em qualquer porta), ou
+//   o `extra_hosts` do serviço não for exatamente EXTRA_HOSTS, uma linha por nome;
 // - aparecer uma de REDE_ABERTA: o workspace de um cliente alcançaria a rede do servidor.
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -32,9 +32,14 @@ export const ESPERADO = [
 ];
 export const DOMINIO_EMAIL = 'app.bora.bot';
 // O nó da tailnet que só expõe o gateway da Magpie (decisão do Ary, 2026-12-02), e o extra_hosts que o resolve: o DNS
-// do Docker no contêiner não resolve a tailnet. Na fonte pública o nome da tailnet vai como marcador.
+// do Docker no contêiner não resolve a tailnet.
 export const HOST_MAGPIE = 'magpie-bora.<tailnet>.ts.net';
-const EXTRA_HOST = `${HOST_MAGPIE}:\${MAGPIE_BORA_IP:?}`;
+// O servidor MCP da loja do Crie Histórias no m5 (conector "Crie Loja" do workspace BoraLoop, decisão do Ary,
+// 2026-12-14). O nome público resolve para o IP tailnet do m5; a política da tailnet só deixa o servidor alcançar o m5
+// nas portas 8444 e 18787, e o servidor da loja exige X-Api-Key.
+export const HOST_LOJA = 'loja.ts.bora.bot';
+export const HOSTS_PERMITIDOS = [HOST_MAGPIE, HOST_LOJA];
+const EXTRA_HOSTS = [`${HOST_MAGPIE}:\${MAGPIE_BORA_IP:?}`, `${HOST_LOJA}:100.88.227.102`];
 const REDE_ABERTA = ['OUTBOUND_ALLOW_CIDRS', 'HOST_COMPUTER_TOKEN'];
 export const YAML_PADRAO = join(dirname(fileURLToPath(import.meta.url)), '..', 'deploy', 'chatbora.yaml');
 const SERVICO = 'agentes';
@@ -116,12 +121,14 @@ export function conferirEnv(texto) {
   else if (/agentes/i.test(de)) falhas.push(`EMAIL_FROM cita "agentes": ${de}`);
   else if (!formato.test(de)) falhas.push(`EMAIL_FROM fora do formato "Nome <endereço@${DOMINIO_EMAIL}>": ${de}`);
   const permitidos = valores.get('OUTBOUND_ALLOW_HOSTS');
-  if (permitidos === undefined) falhas.push(`falta OUTBOUND_ALLOW_HOSTS=${HOST_MAGPIE} (a Magpie dos workspaces do Ary)`);
-  else if (permitidos !== HOST_MAGPIE) falhas.push(`OUTBOUND_ALLOW_HOSTS=${permitidos}, esperado só ${HOST_MAGPIE} (a lista libera cada nome em qualquer porta)`);
+  const lista = HOSTS_PERMITIDOS.join(',');
+  if (permitidos === undefined) falhas.push(`falta OUTBOUND_ALLOW_HOSTS=${lista} (a Magpie dos workspaces do Ary e a loja do m5)`);
+  else if (permitidos !== lista) falhas.push(`OUTBOUND_ALLOW_HOSTS=${permitidos}, esperado só ${lista} (a lista libera cada nome em qualquer porta)`);
   for (const nome of REDE_ABERTA) if (valores.has(nome)) falhas.push(`${nome} abre a rede do servidor a qualquer workspace; tire do yaml`);
   const extra = lerExtraHosts(texto);
-  if (extra === null) falhas.push(`falta extra_hosts com "${EXTRA_HOST}" em services.${SERVICO}`);
-  else if (extra.length !== 1 || extra[0] !== EXTRA_HOST) falhas.push(`extra_hosts de services.${SERVICO}: ${extra.join(', ')}, esperado só "${EXTRA_HOST}"`);
+  const esperados = EXTRA_HOSTS.map((linha) => `"${linha}"`).join(', ');
+  if (extra === null) falhas.push(`falta extra_hosts com ${esperados} em services.${SERVICO}`);
+  else if (extra.join('\n') !== EXTRA_HOSTS.join('\n')) falhas.push(`extra_hosts de services.${SERVICO}: ${extra.join(', ')}, esperado só ${esperados}`);
   return { ok: falhas.length === 0, variaveis: env.length, falhas };
 }
 

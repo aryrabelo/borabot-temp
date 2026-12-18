@@ -1,7 +1,7 @@
 # Exceções da marca/varredura.mjs: glob do arquivo (relativo ao destino da marca; o glob é só para o hash), trecho
 # literal exato, contagem e motivo, separados por tab. Só entra aqui o que a licença exige (NOTICE §7(b) e copyright);
 # uma exceção nova vem num PR que diz o motivo.
-web/assets/queries-jo3Ql8Pc.js	`https://agentes.chat`	1	NOTICE §7(b): href do <site> da atribuição em Sobre; hoje é a DOCS_SITE compartilhada (packages/i18n/src/docs.ts:4) num chunk que a marca renomeia e que tem um homônimo (queries-*.js casa 2), por isso o nome exato (o da v0.1.29 com a marca sem pixel e o nome Bora.Bot; muda a cada versão e a cada troca da marca); o PR 5 a separa num literal do chunk de Sobre
+web/assets/notices-djJc8uDn.js	`https://agentes.chat`	1	NOTICE §7(b): href do <site> da atribuição em Sobre; hoje é a DOCS_SITE compartilhada (packages/i18n/src/docs.ts:4), desde a v0.1.31 no chunk notices, que a marca renomeia, por isso o nome exato (o da v0.1.31 com a marca sem pixel e o nome Bora.Bot; muda a cada versão e a cada troca da marca); o PR 5 a separa num literal do chunk de Sobre
 web/assets/en-*.js	Based on <site>agentes.chat</site> by AGENTESCHAT, LLC	1	NOTICE §7(b): atribuição obrigatória em Sobre (settings.about.basedOn)
 web/assets/en-*.js	Copyright © 2026 AGENTESCHAT, LLC and contributors	1	aviso de copyright do upstream, AGPL-3.0 §4/§5 (settings.about.copyright)
 web/assets/pt-BR-*.js	Baseado no <site>agentes.chat</site> da AGENTESCHAT, LLC	1	NOTICE §7(b): atribuição obrigatória em Sobre (settings.about.basedOn)

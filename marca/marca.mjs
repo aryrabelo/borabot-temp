@@ -5,13 +5,14 @@
 // WEB_DIR=<destino>/web e monta só leitura o que o relatório lista em "montagens". README, seção
 // "Marca"; BORA_CHANGES.md explica o que fica de propósito.
 //
-//   bun marca/marca.mjs --origem /app --destino /out --nome "Bora.Bot" --url https://app.bora.bot [--cor '#rrggbb'] [--sem-tema] [--sem-rostos] [--dry-run]
+//   bun marca/marca.mjs --origem /app --destino /out --nome "Bora.Bot" --url https://app.bora.bot [--cor '#rrggbb'] [--sem-tema] [--sem-rostos] [--sem-trilho] [--dry-run]
 //
 // Também roda em Node 22, sem dependências npm.
 //
 // O que troca:
 // - Texto: "agentes.chat" vira --nome nos 14 bundles de idioma do front (assets/<idioma>-<hash>.js),
-//   no index.html, unavailable.html, screen.html, sw.js, no nome do produto que o título da aba usa
+//   no index.html, unavailable.html, screen.html, sw.js, nas páginas avulsas da v0.1.31 (public-drive.html, o Drive
+//   público, e wiki-map.html, o mapa da wiki: só o <title>), no nome do produto que o título da aba usa
 //   (PRODUCT_NAME de apps/web/src/i18n/index.ts) e em email/words/*.ts e email/layout.ts.
 //   Fica, e conta como "mantida": URL, domínio, endereço e identificador (app.agentes.chat,
 //   https://agentes.chat/..., x@agentes.chat, o cidOf, agentes.chat.app); os valores de
@@ -53,10 +54,18 @@
 //   <destino>/server/<caminho em /app>. O sha256 do original tem de ser o esperado: se o upstream mudou o
 //   arquivo, falha em vez de sobrepor uma versão diferente.
 // - Tema (--sem-tema desliga): marca/tema.css como assets/bora-tema-<hash>.css, ligado no fim do <body> do index.html,
-//   e DM e canal pessoal sem bolhas por padrão (TRECHOS_TEMA). Detalhes em marca/tema.mjs.
+//   e DM e canal sem bolhas por padrão (TRECHOS_TEMA). Detalhes em marca/tema.mjs.
 // - Rostos (--sem-rostos desliga): o agente com um rosto de marca/rostos/ (por nome ou acessório) e anel roxo, no
 //   lugar do boneco em pixels: data-rosto no Avatar (TRECHOS_ROSTOS), as imagens em rostos/<rosto>.webp e
-//   assets/bora-rostos-<hash>.css ligado depois do tema. Detalhes em marca/rostos.mjs.
+//   assets/bora-rostos-<hash>.css ligado depois do tema. Com eles, o computador liso, o rosto no ícone do app com o
+//   agente, na autonomia da missão e na figurinha do agente (as artes em rostos/*.png). Detalhes em marca/rostos.mjs.
+// - Trilho (--sem-trilho desliga): a coluna de workspaces à esquerda, como a do Slack, e o logo do workspace aberto na
+//   aba e no Dock do app do Mac: assets/bora-trilho-<hash>.js e .css ligados no fim do <body> do index.html, sem trocar
+//   o bundle. Detalhes em marca/trilho.mjs.
+// - Computador da nuvem (marcarRunner): no runner/agentes-runner.mjs, o papel de parede e o botão do menu do XFCE em
+//   base64 viram os de marca/runner/ (marca/gerar-icones.sh), e os textos que a pessoa vê (RUNNER_TEXTOS) dizem o
+//   nome. O que é protocolo ou caminho ("agentes.chat secret v1", .agentes/, serviços do systemd) fica. Cada trecho
+//   tem a contagem conferida. O sha256 do runner muda: o --runner-sha256 do agentic-platform muda no mesmo deploy.
 // - Pré-comprimidos: o .br e o .gz de cada arquivo alterado (ícones inclusive) são regerados do arquivo novo; o
 //   servidor os manda no lugar do arquivo desde a v0.1.13.
 // - Cache (renomearAlterados): cada arquivo de assets/ alterado ganha outro hash no nome, e quem o cita pelo nome muda
@@ -71,6 +80,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { brotliCompressSync, constants as zlib, gzipSync } from 'node:zlib';
 import { lerRostos, MARCA_ROSTOS, TRECHOS_ROSTOS } from './rostos.mjs';
 import { faltasTema, lerTema, ligarFolha, ligarTema, pendentesTema, riscarAncoras, TRECHOS_TEMA } from './tema.mjs';
+import { faltasTrilho, lerTrilho, ligarScript, MARCA_TRILHO, pendentesTrilho, riscarTrilho } from './trilho.mjs';
 
 export const IDIOMAS = ['en', 'pt-BR', 'es', 'fr', 'de', 'it', 'nl', 'ja', 'ko', 'zh-Hans', 'id', 'tr', 'pl', 'ru'];
 export const NOME_UPSTREAM = 'agentes.chat';
@@ -79,6 +89,57 @@ export const COR_UPSTREAM = { agent: '#0063d1', agent2: '#3d8bff', soft: '#e3eef
 export const PASTA_ICONES = fileURLToPath(new URL('./icones/', import.meta.url));
 // Ícones dos conectores que a marca acrescenta (os presets novos de SERVIDOR), servidos em /connectors/<arquivo>.
 export const PASTA_CONECTORES = fileURLToPath(new URL('./conectores/', import.meta.url));
+export const PASTA_RUNNER = fileURLToPath(new URL('./runner/', import.meta.url));
+export const RUNNER = 'runner/agentes-runner.mjs';
+// Imagens do runner: a variável base64 do bundle e o arquivo de marca/runner/ que entra no lugar.
+export const RUNNER_IMAGENS = [['desktop_wallpaper_png_default', 'desktop-wallpaper.png'], ['desktop_mark_png_default', 'desktop-mark.png']];
+// Textos do runner que a pessoa vê, com quantas vezes aparecem no runner da v0.1.29; "agentes.chat" vira o nome.
+export const RUNNER_TEXTOS = [
+  ['"Name=agentes.chat"', 1],
+  ['which agentes.chat fetches', 1],
+  ['run the agentes.chat installer', 1],
+  ['return say([`agentes.chat ${title}`])', 1],
+  ['m agentes.chat \\x1B[0m` : "agentes.chat"', 1],
+  ['The connection to agentes.chat dropped', 1],
+  ['lost its connection to agentes.chat', 3],
+  ['not connected to agentes.chat right now', 1],
+  ['"agentes.chat did not answer in time."', 1],
+  ['"agentes.chat answered something unexpected."', 1],
+  ['"agentes.chat stopped on the computer"', 1],
+  ['"agentes.chat isn\'t running on this computer', 1],
+  ['"agentes.chat stopped before it opened', 1],
+  ['en: "agentes.chat wants to put Xcode in use to connect iPhones."', 1],
+  ['"pt-BR": "O agentes.chat quer colocar o Xcode em uso para conectar iPhones."', 1],
+  ['es: "agentes.chat quiere usar Xcode para conectar iPhones."', 1],
+  ['fr: "agentes.chat veut utiliser Xcode pour connecter des iPhone."', 1],
+  ['de: "agentes.chat möchte Xcode verwenden, um iPhones zu verbinden."', 1],
+  ['it: "agentes.chat vuole usare Xcode per collegare gli iPhone."', 1],
+  ['nl: "agentes.chat wil Xcode gebruiken om iPhones te verbinden."', 1],
+  ['ja: "agentes.chat が iPhone を接続するために Xcode を使おうとしています。"', 1],
+  ['ko: "agentes.chat에서 iPhone을 연결하기 위해 Xcode를 사용하려고 해요."', 1],
+  ['"zh-Hans": "agentes.chat 想要使用 Xcode 来连接 iPhone。"', 1],
+  ['id: "agentes.chat ingin memakai Xcode untuk menghubungkan iPhone."', 1],
+  ['tr: "agentes.chat, iPhone\'ları bağlamak için Xcode\'u kullanmak istiyor."', 1],
+  ['pl: "agentes.chat chce użyć Xcode, aby połączyć iPhone\'y."', 1],
+  ['ru: "agentes.chat хочет использовать Xcode, чтобы подключать iPhone."', 1],
+];
+// Troca no texto do runner as imagens (Map variável → PNG) e os RUNNER_TEXTOS, cada um na contagem esperada.
+export function marcarRunner(texto, nome, imagens) {
+  const falhas = [];
+  let novo = texto;
+  for (const [variavel, png] of imagens) {
+    const padrao = new RegExp(`(var ${variavel} = ")[A-Za-z0-9+/=]+"`, 'g');
+    const achados = contar(novo, padrao);
+    if (achados !== 1) falhas.push(`${variavel} achado ${achados} vezes (esperado 1)`);
+    else novo = novo.replace(padrao, (_, inicio) => `${inicio}${png.toString('base64')}"`);
+  }
+  for (const [trecho, esperado] of RUNNER_TEXTOS) {
+    const achados = novo.split(trecho).length - 1;
+    if (achados !== esperado) falhas.push(`${trecho} achado ${achados} vezes (esperado ${esperado})`);
+    else novo = novo.replaceAll(trecho, () => trecho.replaceAll(NOME_UPSTREAM, nome));
+  }
+  return { texto: novo, falhas };
+}
 const WEB = join('apps', 'web', 'dist');
 const EMAIL = join('packages', 'engine', 'src', 'email');
 // Onde ficam as cópias dos arquivos do servidor, dentro do destino, e a raiz do app na imagem.
@@ -237,6 +298,9 @@ export const SAPO_INDISPONIVEL = '.sapo{display:block;width:96px;height:96px;bor
 // revisar numa versão nova.
 // O agente do produto (AgentAvatar name="agentes.chat", o quadrado azul com olhos) ao lado da pergunta.
 const AVATAR_DO_PRODUTO = /\(0,([\w$]+)\.jsx\)\([\w$]+,\{name:`agentes\.chat`,size:`lg`(?:,[^{}()]*)?\}\)/g;
+// O da página de entrada (AuthPage, desde a v0.1.31 no chunk workspace junto do Standing, que fica): o único com o estado
+// `browser` (o login pelo navegador do app de computador) no `state`.
+const AVATAR_DA_ENTRADA = /\(0,([\w$]+)\.jsx\)\([\w$]+,\{name:`agentes\.chat`,size:`lg`,state:[\w$]+\|\|[\w$]+===`browser`[^{}()]*\}\)/g;
 // Vira o sapo do mesmo tamanho (.auth__ask .ac-avatar: 32 px); num host registrado (ADR 0194: o servidor
 // marca o <html> com data-host) fica o original.
 const sapoNoLugar = (original, jsx) => `(document.documentElement.hasAttribute(\`data-host\`)?${original}:(0,${jsx}.jsx)(\`img\`,{src:\`/favicon.svg\`,alt:\`\`,className:\`auth__sapo\`,width:32,height:32,style:{flex:\`none\`,width:32,height:32},"aria-hidden":!0}))`;
@@ -273,24 +337,36 @@ export const CREDITOS_BORA = 'https://agentic.aryrabelo.com/comecar/creditos';
 export const TEXTOS_CREDITOS = {
   'pt-BR': {
     titulo: 'Créditos e limites',
-    texto: 'Total, usados, saldo e os limites de 5 horas e de 7 dias dos créditos Bora.Bot da empresa.',
+    texto: 'Total, usados, saldo, os limites de 5 horas e de 7 dias e o gasto de cada dia dos créditos Bora.Bot da empresa.',
     link: 'Ver créditos e limites',
+    lateral: 'Créditos Bora.Bot: ver o uso',
   },
   en: {
     titulo: 'Credits and limits',
-    texto: "Your company's Bora.Bot credits: total, used, balance and the 5-hour and 7-day limits.",
+    texto: "Your company's Bora.Bot credits: total, used, balance, the 5-hour and 7-day limits and the spend of each day.",
     link: 'See credits and limits',
+    lateral: 'Bora.Bot credits: see usage',
   },
 };
 // Preenche o painel (o <div> do card, por ref) com o que o `bora` devolve: aviso de pausa, os cards (rótulo e valor, já
-// em créditos ou %), as janelas com barra e a hora do dado. Só DOM e textContent, fora da árvore do React (o <div> não
+// em créditos ou %), as janelas com barra, o gasto por dia (`dias`, opcional, hoje primeiro, mesma forma das janelas)
+// e a hora do dado. Só DOM e textContent, fora da árvore do React (o <div> não
 // tem filhos dele). Qualquer resposta que não seja 200 com `ok` (401, 204 sem empresa unificada, 503 sem dado) ou erro
 // de rede deixa o painel vazio: fica o card com o link, como na fase 1. Vai inteira para o bundle (toString): nada de
 // fora da função.
-export function preencherCreditos(caixa) {
-  const org = /\/org\/([^/]+)/.exec(location.pathname)?.[1];
+// `compacto` (a barra lateral, com o `org` do OrgProvider): o <a> fica escondido até chegar 200 com `ok`, e então mostra
+// só o saldo (o card "Saldo"/"Balance", senão o último) e a janela de 5 h (a que cita 5, senão a primeira) com barra.
+// Sem dado, continua escondido: nada de link vazio na lateral.
+export function preencherCreditos(caixa, compacto, orgDado) {
+  const org = orgDado || /\/org\/([^/]+)/.exec(location.pathname)?.[1];
   if (!caixa || !org || caixa.dataset.creditos === org) return undefined;
   caixa.dataset.creditos = org;
+  // O .sidebar__item tem display próprio, que vence o atributo hidden: o display some junto.
+  const mostrar = (sim) => {
+    caixa.hidden = !sim;
+    caixa.style.display = sim ? 'grid' : 'none';
+  };
+  if (compacto) mostrar(false);
   return fetch('/bora/creditos.json?org=' + encodeURIComponent(org), { credentials: 'same-origin', headers: { accept: 'application/json' } })
     .then((resposta) => (resposta.status === 200 ? resposta.json() : null))
     .then((dados) => {
@@ -304,7 +380,6 @@ export function preencherCreditos(caixa) {
         return elemento;
       };
       const partes = [];
-      if (dados.aviso) partes.push(novo('p', 'small', dados.aviso));
       const linha = (rotulo, valor, classeValor) => {
         const nome = novo('span', 'connector-row__name', rotulo);
         nome.style.flex = '1 1 auto';
@@ -312,18 +387,15 @@ export function preencherCreditos(caixa) {
         elemento.append(nome, novo('span', classeValor, valor));
         return elemento;
       };
-      const linhas = novo('div');
-      for (const [rotulo, valor] of dados.cards || []) linhas.append(linha(rotulo, valor, 'tabular'));
-      partes.push(linhas);
-      for (const janela of dados.janelas || []) {
-        const pct = Math.round(Math.max(0, Math.min(1, Number(janela.fracao) || 0)) * 100);
+      const medida = (item) => {
+        const pct = Math.round(Math.max(0, Math.min(1, Number(item.fracao) || 0)) * 100);
         const bloco = novo('div');
         bloco.style.display = 'grid';
         bloco.style.gap = '4px';
-        const cabeca = linha(janela.titulo, janela.texto, 'small muted tabular');
+        const cabeca = linha(item.titulo, item.texto, 'small muted tabular');
         const medidor = novo('div', 'ac-meter');
         medidor.setAttribute('role', 'meter');
-        medidor.setAttribute('aria-label', String(janela.titulo));
+        medidor.setAttribute('aria-label', String(item.titulo));
         medidor.setAttribute('aria-valuemin', '0');
         medidor.setAttribute('aria-valuemax', '100');
         medidor.setAttribute('aria-valuenow', String(pct));
@@ -332,7 +404,31 @@ export function preencherCreditos(caixa) {
         if (pct > 0) barra.style.minWidth = '6px';
         medidor.append(barra);
         bloco.append(cabeca, medidor);
-        partes.push(bloco);
+        return bloco;
+      };
+      const cards = dados.cards || [];
+      const janelas = dados.janelas || [];
+      if (compacto) {
+        const saldo = cards.find(([rotulo]) => /saldo|balance/i.test(String(rotulo))) || cards.at(-1);
+        const janela = janelas.find((item) => /5/.test(String(item.titulo))) || janelas[0];
+        if (!saldo && !janela) return;
+        if (saldo) partes.push(linha(saldo[0], saldo[1], 'tabular'));
+        if (janela) partes.push(medida(janela));
+        caixa.replaceChildren(...partes);
+        mostrar(true);
+        return;
+      }
+      if (dados.aviso) partes.push(novo('p', 'small', dados.aviso));
+      const linhas = novo('div');
+      for (const [rotulo, valor] of cards) linhas.append(linha(rotulo, valor, 'tabular'));
+      partes.push(linhas);
+      for (const janela of janelas) partes.push(medida(janela));
+      if (Array.isArray(dados.dias) && dados.dias.length > 0) {
+        const titulo = novo('p', 'small', lang.startsWith('pt') ? 'Por dia' : 'By day');
+        titulo.style.fontWeight = '600';
+        titulo.style.margin = '4px 0 0';
+        partes.push(titulo);
+        for (const dia of dados.dias) partes.push(medida(dia));
       }
       const quando = new Date(dados.atualizado);
       if (dados.atualizado && !Number.isNaN(quando.getTime())) {
@@ -345,6 +441,10 @@ export function preencherCreditos(caixa) {
       if (caixa.dataset.creditos === org) caixa.dataset.creditos = '';
     });
 }
+// O bloco da barra lateral: o Link do router para Configurações › IA e uso › Uso do workspace, com chave por workspace
+// (cada um monta o seu <a> e faz a sua leitura) e o mesmo preencherCreditos em modo compacto. Fora do trilho recolhido;
+// num host registrado, nada.
+const creditosNaLateral = (jsx, link, org) => `!document.documentElement.hasAttribute(\`data-host\`)&&(0,${jsx}.jsx)(${link},{to:\`/org/$orgId/settings/$section\`,params:{orgId:${org},section:\`usage\`},className:\`sidebar__item bora-creditos-lateral\`,style:{gap:4,height:\`auto\`,padding:\`8px 10px\`},title:${noIdioma(TEXTOS_CREDITOS, 'lateral')},"aria-label":${noIdioma(TEXTOS_CREDITOS, 'lateral')},ref:e=>{(${preencherCreditos})(e,!0,${org})}},\`bora-creditos-\${${org}}\`)`;
 const cardCreditos = (jsx, card, cabecalho) => `document.documentElement.hasAttribute(\`data-host\`)?null:(0,${jsx}.jsxs)(${card},{"aria-labelledby":\`sec-creditos-bora\`,children:[(0,${jsx}.jsx)(${cabecalho},{id:\`sec-creditos-bora\`,icon:\`chart\`,title:${noIdioma(TEXTOS_CREDITOS, 'titulo')},subtitle:${noIdioma(TEXTOS_CREDITOS, 'texto')}}),(0,${jsx}.jsx)(\`div\`,{className:\`bora-creditos\`,style:{display:\`grid\`,gap:12},ref:e=>{(${preencherCreditos})(e)}}),(0,${jsx}.jsx)(\`a\`,{className:\`ac-link\`,href:\`${CREDITOS_BORA}\`,target:\`_blank\`,rel:\`noopener\`,children:${noIdioma(TEXTOS_CREDITOS, 'link')}})]},\`creditos-bora\`)`;
 // Quem pode ver chaves (manage_credentials, o dono e os admins): o OrgProvider liga este atributo no <html> a cada
 // workspace aberto, e o que só eles veem (o preço em US$ dos modelos) o lê. O Gestor do `bora` e os membros não o têm.
@@ -374,8 +474,8 @@ export function trechosFront(nome) {
     {
       id: 'sapo-entrada',
       fonte: 'apps/web/src/pages/AuthPage.tsx (AgentAvatar ao lado da pergunta: entrar, cadastro, esqueci a senha)',
-      arquivo: /^assets\/AuthPage-[\w-]{8}\.js$/,
-      padrao: AVATAR_DO_PRODUTO,
+      arquivo: /^assets\/workspace-[\w-]{8}\.js$/,
+      padrao: AVATAR_DA_ENTRADA,
       troca: sapoNoLugar,
     },
     {
@@ -465,21 +565,23 @@ export function trechosFront(nome) {
       troca: () => 'openrouter:{image:`/favicon.svg`}',
     },
     {
-      // A cada workspace aberto (o memo do valor do contexto, que só refaz quando a org ou a pessoa mudam), o <html>
-      // ganha ou perde ATRIBUTO_CHAVES conforme a permissão manage_credentials da pessoa nele.
+      // A cada workspace aberto (o memo do valor do contexto, que só refaz quando a org, a pessoa ou, desde a v0.1.31, a
+      // presença do workspace mudam), o <html> ganha ou perde ATRIBUTO_CHAVES conforme a permissão manage_credentials da
+      // pessoa nele.
       id: 'chaves-no-html',
       fonte: 'apps/web/src/components/org-context.tsx (OrgProvider)',
-      arquivo: /^assets\/useDirectory-[\w-]{8}\.js$/,
-      padrao: /(\{org:([\w$]+),me:([\w$]+),children:[\w$]+\}=[\w$]+,[\w$]+;[\w$]+\[0\]!==\3\|\|[\w$]+\[1\]!==\2\?\()([\w$]+=\{org:\2,me:\3\},)/g,
+      arquivo: /^assets\/toast-[\w-]{8}\.js$/,
+      padrao: /(\{org:([\w$]+),me:([\w$]+),children:[\w$]+\}=[\w$]+,[\w$]+=[\w$]+\(\2\.id\),[\w$]+;[\w$]+\[0\]!==\3\|\|[\w$]+\[1\]!==\2\|\|[\w$]+\[2\]!==[\w$]+\?\()([\w$]+=\{org:\2,me:\3,presence:[\w$]+\},)/g,
       troca: (_, antes, org, _eu, valor) => `${antes}document.documentElement.toggleAttribute(\`${ATRIBUTO_CHAVES}\`,${org}?.permissions?.includes(\`manage_credentials\`)===!0),${valor}`,
     },
     {
       // "US$ x / US$ y por milhão de tokens" na descrição de cada modelo (Novo agente, Quem pensa, Automático, mão
-      // direita): sem manage_credentials, a descrição fica vazia. Claude ("Equilibrado"…) e "Grátis" ficam.
+      // direita), desde a v0.1.31 também a estimada (`modelDesc.estimated`): sem manage_credentials, a descrição fica
+      // vazia. Claude ("Equilibrado"…) e "Grátis" ficam.
       id: 'preco-modelo',
       fonte: 'packages/client/src/lib/brain-picker.ts (modelDescription)',
-      arquivo: /^assets\/MessageBody-[\w-]{8}\.js$/,
-      padrao: /(let [\w$]+=[\w$]+=>new Intl\.NumberFormat\([\w$]+,\{maximumFractionDigits:2\}\)\.format\([\w$]+\);)(return [\w$]+\(`newAgent\.modelDesc\.other`)/g,
+      arquivo: /^assets\/ProfileCard-[\w-]{8}\.js$/,
+      padrao: /(let [\w$]+=[\w$]+=>new Intl\.NumberFormat\([\w$]+,\{maximumFractionDigits:2\}\)\.format\([\w$]+\);)(return [\w$]+\([\w$]+\.estimated\?`newAgent\.modelDesc\.estimated`:`newAgent\.modelDesc\.other`)/g,
       troca: (_, formato, retorno) => `${formato}if(${SO_QUEM_VE_CHAVES})return\`\`;${retorno}`,
     },
     {
@@ -490,6 +592,16 @@ export function trechosFront(nome) {
       arquivo: /^assets\/SettingsPage-[\w-]{8}\.js$/,
       padrao: /([\w$]+)=([\w$]+)&&\(0,([\w$]+)\.jsx\)\(([\w$]+),\{\}\)(,[\w$]+\[\d+\]=\2,[\w$]+\[\d+\]=\1\);let [\w$]+;[^?]*\?\([\w$]+=[\w$]+&&\(0,\3\.jsxs\)\(([\w$]+),\{"aria-labelledby":`sec-usage`,children:\[\(0,\3\.jsx\)\(([\w$]+),\{id:`sec-usage`)/g,
       troca: (achado, valor, usaApi, jsx, api, _resto, card, cabecalho) => achado.replace(`${valor}=${usaApi}&&(0,${jsx}.jsx)(${api},{})`, () => `${valor}=[${cardCreditos(jsx, card, cabecalho)},${usaApi}&&(0,${jsx}.jsx)(${api},{},\`api\`)]`),
+    },
+    {
+      // Barra lateral do workspace: o bloco de créditos (saldo e janela de 5 h) entra nos filhos do Fragment da lateral,
+      // logo antes do rodapé de feedback (`lead`), e só fora do trilho recolhido, como ele. O org é o `a.id` do
+      // OrgProvider e o Link é o do router que a própria lateral usa (to `/org/$orgId/...`).
+      id: 'creditos-na-lateral',
+      fonte: 'apps/web/src/components/Sidebar.tsx (Sidebar: o Fragment [top, …, <Feedback lead>, foot])',
+      arquivo: /^assets\/Sidebar-[\w-]{8}\.js$/,
+      padrao: /(\{org:([\w$]+),me:[\w$]+\}=[\w$]+\(\),([\w$]+)=\2\.id,(?:(?!function )[\s\S])*?\(0,([\w$]+)\.jsxs\)\(([\w$]+),\{to:`\/org\/\$orgId\/(?:(?!function )[\s\S])*?([\w$]+)=!([\w$]+)&&\(0,\4\.jsx\)\([\w$]+,\{lead:(?:(?!function )[\s\S])*?[\w$]+=\(0,\4\.jsxs\)\(\4\.Fragment,\{children:\[(?:[\w$]+,)*)\6(,[\w$]+\]\}\))/g,
+      troca: (_, antes, _orgObj, org, jsx, link, rodape, trilho, depois) => `${antes}!${trilho}&&${creditosNaLateral(jsx, link, org)},${rodape}${depois}`,
     },
     {
       // O "agentes.chat" dos apps (CLOUD_SERVER): sem ele, nada no web chama app.agentes.chat. Com o .invalid (RFC 6761)
@@ -545,7 +657,7 @@ export function trechosFront(nome) {
       // ...a linha dela em Configurações › Sua conta some...
       id: 'abrir-no-celular-conta',
       fonte: 'apps/web/src/components/AccountSettings.tsx (PrefRow account-phone)',
-      padrao: /\(0,[\w$]+\.jsx\)\([\w$]+,\{id:`account-phone`,title:[\w$]+,status:[\w$]+,onOpen:[\w$]+\}\)/g,
+      padrao: /\(0,[\w$]+\.jsx\)\([\w$]+,\{id:`account-phone`,title:[\w$]+,onOpen:[\w$]+\}\)/g,
       troca: () => 'null',
     },
     {
@@ -559,23 +671,24 @@ export function trechosFront(nome) {
       // O "Como instalar" da página de apps levava a /download, que agora vai para a raiz.
       id: 'apps-como-instalar',
       fonte: 'apps/web/src/components/AppsDownload.tsx (gapps__more)',
-      padrao: /\(0,[\w$]+\.jsx\)\(`a`,\{className:`ac-link gapps__more`,href:`\/download`,target:`_blank`,rel:`noopener noreferrer`,children:[\w$]+\}\)/g,
+      padrao: /\(0,[\w$]+\.jsx\)\(`a`,\{className:`ac-link gapps__more`,href:`\/download`,target:`_blank`,rel:`noopener noreferrer`,children:[\w$]+\(`appsDownload\.howTo`\)\}\)/g,
       troca: () => 'null',
     },
     {
-      // /download (e /baixar, que leva a ela) só oferece o app de computador deles, com o passo a passo: vai para a
-      // raiz, com o mesmo redirect do /baixar. O `update` do TanStack junta as opções (Object.assign).
+      // /download só oferece o app de computador deles, com o passo a passo: vai para a raiz. O `update` do TanStack
+      // junta as opções (Object.assign). O redirect é o do /owner, no mesmo chunk, antes (o /baixar, que levava a
+      // /download e de onde ele vinha até a v0.1.29, saiu do upstream na v0.1.31).
       id: 'download-para-raiz',
-      fonte: 'apps/web/src/routes/download.tsx, baixar.tsx (routeTree.gen.ts)',
-      padrao: /(\(`\/baixar`\)\(\{beforeLoad:\(\{search:([\w$]+)\}\)=>\{throw ([\w$]+)\(\{to:`\/download`,search:\2,replace:!0\}\)\}\}\)[\s\S]*?=[\w$]+\.update\(\{id:`\/download`,path:`\/download`,getParentRoute:\(\)=>[\w$]+)\}\)/g,
-      troca: (_, antes, _busca, redirecionar) => `${antes},beforeLoad:()=>{throw ${redirecionar}({to:\`/\`,replace:!0})}})`,
+      fonte: 'apps/web/src/routes/download.tsx (routeTree.gen.ts; o redirect do owner.tsx)',
+      padrao: /(\(`\/owner`\)\(\{beforeLoad:async\(\{context:([\w$]+)\}\)=>\{if\(await \2\.queryClient\.ensureQueryData\([\w$]+\(\2\.api\)\)\)throw ([\w$]+)\(\{to:`\/`\}\)\}[\s\S]*?=[\w$]+\.update\(\{id:`\/download`,path:`\/download`,getParentRoute:\(\)=>[\w$]+)\}\)/g,
+      troca: (_, antes, _contexto, redirecionar) => `${antes},beforeLoad:()=>{throw ${redirecionar}({to:\`/\`,replace:!0})}})`,
     },
     {
       // A linha "Feito com agentes.chat" embaixo do login (o host registrado com poweredBy, ADR 0194): sai em todo host,
       // e com ela o link para agentes.chat. O memo do React fica igual.
       id: 'sem-feito-com',
       fonte: 'apps/web/src/components/AuthLayout.tsx (auth__powered)',
-      arquivo: /^assets\/AuthLayout-[\w-]{8}\.js$/,
+      arquivo: /^assets\/workspace-[\w-]{8}\.js$/,
       padrao: /[\w$]+\?\.poweredBy&&\(0,([\w$]+)\.jsx\)\(`p`,\{className:`auth__powered`,children:\(0,\1\.jsx\)\(`a`,\{className:`ac-link`,href:`https:\/\/agentes\.chat`,children:[\w$]+\(`auth\.poweredBy`\)\}\)\}\)/g,
       troca: () => 'null',
       ids: { 'url/domínio/endereço': -1 },
@@ -640,8 +753,8 @@ export function trechosFront(nome) {
       // mesmos textos e links, menores. A linha de computadores com runner mais novo fica entre os dois. O memo do
       // cartão depende das linhas originais, que dependem da instância, do link do código e do `t`: nada fica velho.
       id: 'sobre-discreto',
-      fonte: 'apps/web/src/components/AboutSettings.tsx (AboutSection: o Card about-made)',
-      arquivo: /^assets\/AboutSettings-[\w-]{8}\.js$/,
+      fonte: 'apps/web/src/components/AboutSettings.tsx (AboutSection: o Card about-made; desde a v0.1.31 no chunk AppIconPicker)',
+      arquivo: /^assets\/AppIconPicker-[\w-]{8}\.js$/,
       padrao: /(?<antes>let (?<inst>[\w$]+)=[\w$]+\([\w$]+\),(?<src>[\w$]+)=\k<inst>\.data\?\.sourceUrl\?\?`https:\/\/github\.com\/agentes-chat\/agentes-chat`,[\s\S]*?\((?<base>[\w$]+)=\(0,(?<jsx>[\w$]+)\.jsx\)\(`span`,\{children:\(0,\k<jsx>\.jsx\)\([\w$]+,\{i18nKey:`settings\.about\.basedOn`,components:\{site:\(0,\k<jsx>\.jsx\)\((?<out>[\w$]+),\{href:[\w$]+\}\)\}\}\)\}\),[\s\S]*?\(0,\k<jsx>\.jsx\)\((?<cab>[\w$]+),\{id:`about-made`,title:\k<base>,subtitle:\(0,\k<jsx>\.jsx\)\([\w$]+,\{i18nKey:`settings\.about\.license`,components:\{license:\(0,\k<jsx>\.jsx\)\(\k<out>,\{href:(?<lic>[\w$]+)\}\)\}\}\)\}\)[\s\S]*?=(?<tr>[\w$]+)\(`settings\.about\.source`\)[\s\S]*?\(0,\k<jsx>\.jsx\)\([\w$]+,\{id:`about-computers`[\s\S]*?\):(?<pcs>[\w$]+)=[\w$]+\[\d+\];[\s\S]*?\(0,\k<jsx>\.jsxs\)\([\w$]+,\{"aria-labelledby":`about-made`,children:\[)[\w$]+,[\w$]+,[\w$]+\]\}\)/g,
       troca: (...args) => {
         const { antes, inst, src, base, jsx, out, cab, lic, tr, pcs } = args.at(-1);
@@ -700,6 +813,7 @@ export const TEXTOS_CONECTAR = {
     { chave: 'agentPage.activity.errors.model_unlisted', de: 'model_unlisted:`A OpenRouter não oferece mais {{model}}. Escolha outro modelo nas configurações do agente.`', para: 'model_unlisted:`O Bora.bot não oferece mais {{model}}. Escolha outro modelo nas configurações do agente.`' },
     { chave: 'routines.code.model_unlisted', de: 'model_unlisted:`A OpenRouter não oferece mais o modelo`', para: 'model_unlisted:`O Bora.bot não oferece mais o modelo`' },
     { chave: 'errors.images.noModel', de: 'noModel:`Para gerar imagens, adicione uma chave da OpenAI, do Gemini ou do OpenRouter nas configurações.`', para: 'noModel:`Para gerar imagens, adicione uma chave da OpenAI, do Gemini ou do Bora.bot nas configurações.`' },
+    { chave: 'receipts.why.model_unlisted', de: 'model_unlisted:`a OpenRouter não oferece mais {{model}}`', para: 'model_unlisted:`o Bora.bot não oferece mais {{model}}`' },
   ],
   en: [
     { chave: 'arrival.connect.others', de: 'others:`Another plan`,free:`Start free`', para: 'others:`Advanced`,free:`Start free`' },
@@ -708,6 +822,7 @@ export const TEXTOS_CONECTAR = {
     { chave: 'agentPage.activity.errors.model_unlisted', de: "model_unlisted:`OpenRouter no longer offers {{model}}. Pick another model in the agent's settings.`", para: "model_unlisted:`Bora.bot no longer offers {{model}}. Pick another model in the agent's settings.`" },
     { chave: 'routines.code.model_unlisted', de: 'model_unlisted:`OpenRouter no longer offers the model`', para: 'model_unlisted:`Bora.bot no longer offers the model`' },
     { chave: 'errors.images.noModel', de: 'noModel:`To make images, add an OpenAI, Gemini or OpenRouter key in the workspace settings.`', para: 'noModel:`To make images, add an OpenAI, Gemini or Bora.bot key in the workspace settings.`' },
+    { chave: 'receipts.why.model_unlisted', de: 'model_unlisted:`OpenRouter no longer offers {{model}}`', para: 'model_unlisted:`Bora.bot no longer offers {{model}}`' },
   ],
 };
 // Fundo da conversa (Sua conta › Fundo): o tema esconde a família Céu, então a nota sobre o "primeiro" passa a falar do
@@ -715,12 +830,12 @@ export const TEXTOS_CONECTAR = {
 // e en, cada `de` exatamente 1 vez no bundle do idioma, como em TEXTOS_PACOTE.
 export const TEXTOS_FUNDO = {
   'pt-BR': [
-    { chave: 'settings.account.chat.wallpaper.skyAutoHelp', de: 'skyAutoHelp:`O primeiro acompanha a conversa: o céu da cor do agente numa DM e o céu do workspace nos canais.`', para: 'skyAutoHelp:`O primeiro dos Desenhos acompanha a conversa: a cor do agente numa DM e a do workspace nos canais.`' },
+    { chave: 'settings.account.chat.wallpaper.skyAutoHelp', de: 'skyAutoHelp:`O primeiro usa o céu da conversa, o do agente numa DM e o do workspace nos canais.`', para: 'skyAutoHelp:`O primeiro dos Desenhos acompanha a conversa: a cor do agente numa DM e a do workspace nos canais.`' },
     { chave: 'settings.account.chat.wallpaper.skyAutoHelpDms', de: 'skyAutoHelpDms:`O primeiro é o céu da cor do agente.`', para: 'skyAutoHelpDms:`O primeiro dos Desenhos tem a cor do agente.`' },
     { chave: 'settings.account.chat.wallpaper.skyAutoHelpChannels', de: 'skyAutoHelpChannels:`O primeiro é o céu do workspace.`', para: 'skyAutoHelpChannels:`O primeiro dos Desenhos tem a cor do workspace.`' },
   ],
   en: [
-    { chave: 'settings.account.chat.wallpaper.skyAutoHelp', de: "skyAutoHelp:`The first one follows the conversation: a sky of the agent's color in a DM, the workspace's sky in channels.`", para: "skyAutoHelp:`The first drawing follows the conversation: the agent's color in a DM, the workspace's in channels.`" },
+    { chave: 'settings.account.chat.wallpaper.skyAutoHelp', de: "skyAutoHelp:`The first takes the conversation's sky, the agent's in a DM and the workspace's in channels.`", para: "skyAutoHelp:`The first drawing follows the conversation: the agent's color in a DM, the workspace's in channels.`" },
     { chave: 'settings.account.chat.wallpaper.skyAutoHelpDms', de: "skyAutoHelpDms:`The first one is a sky of the agent's color.`", para: "skyAutoHelpDms:`The first drawing is in the agent's color.`" },
     { chave: 'settings.account.chat.wallpaper.skyAutoHelpChannels', de: "skyAutoHelpChannels:`The first one is the workspace's sky.`", para: "skyAutoHelpChannels:`The first drawing is in the workspace's color.`" },
   ],
@@ -739,7 +854,8 @@ export const TEXTOS_APPS = {
 };
 // Google Tasks, o preset que SERVIDOR acrescenta: as linhas do que o conector faz (connectors.can) e a descrição em pt-BR
 // e en, e o nome "Google Tarefas" em pt-BR (connectors.names), ao lado das do Google Calendar e do último nome. Cada `de`
-// exatamente 1 vez no bundle do idioma, como em TEXTOS_PACOTE; o `para` é o `de` com a chave nova depois.
+// exatamente 1 vez no bundle do idioma, como em TEXTOS_PACOTE; o `para` é o `de` com a chave nova depois. Desde a v0.1.31
+// as descrições do upstream não repetem o nome do serviço (o cartão já o mostra), e a do Google Tasks segue.
 const acrescentar = (chave, de, novo) => ({ chave, de, para: `${de},${novo}` });
 export const TEXTOS_TAREFAS = {
   'pt-BR': [
@@ -750,8 +866,8 @@ export const TEXTOS_TAREFAS = {
     ),
     acrescentar(
       'connectors.descriptions.google_tasks',
-      'google_calendar:`Eventos, agendas e horários livres do Google Agenda.`',
-      'google_tasks:`Tarefas e listas do Google Tarefas: ver, criar, concluir e organizar.`',
+      'google_calendar:`Eventos, agendas e horários livres.`',
+      'google_tasks:`Listas e tarefas: ver, criar, concluir e organizar.`',
     ),
     acrescentar('connectors.names.google_tasks', 'datadog_ap2:`Datadog (AP2)`', 'google_tasks:`Google Tarefas`'),
   ],
@@ -763,8 +879,8 @@ export const TEXTOS_TAREFAS = {
     ),
     acrescentar(
       'connectors.descriptions.google_tasks',
-      'google_calendar:`Google Calendar events, schedules and free time.`',
-      'google_tasks:`Google Tasks lists and tasks: see, create, complete and organize.`',
+      'google_calendar:`Events, schedules and free time.`',
+      'google_tasks:`Lists and tasks: see, create, complete and organize.`',
     ),
   ],
 };
@@ -803,18 +919,25 @@ export const PRESET_TAREFAS = `  {
   },
 `;
 // Arquivos do servidor: cópia inteira do original da imagem pinada com a troca `de` -> `para` (exatamente
-// 1 vez), montada só leitura por cima do original. `sha256` é o do original na imagem pinada (v0.1.29); nos quatro
+// 1 vez), montada só leitura por cima do original. `sha256` é o do original na imagem pinada (v0.1.31); nos quatro
 // primeiros a linha trocada é a mesma da v0.1.20, só o resto do arquivo mudou:
 // - email.ts: o emailLocale é o mesmo desde a v0.1.8; na v0.1.28 o arquivo ganhou o e-mail `github_linked` e o nome da
-//   conta de IA pelo `accountDisplayName`; na v0.1.29 só os agentes ao lado do celular nos e-mails (Atlas e Lia);
+//   conta de IA pelo `accountDisplayName`; na v0.1.29 só os agentes ao lado do celular nos e-mails (Atlas e Lia); na
+//   v0.1.31 os e-mails novos (código de entrada, telas compartilhadas, disco cheio) e o `plan_lent` saiu;
 // - team-templates.ts: sai quando uma versão do upstream trouxer o PR agentes-chat/agentes-chat#1801 (o oi dos membros
-//   dos modelos pessoais pela chave newAgent.hello.<id>); a v0.1.29 ainda não traz, igual à v0.1.28;
+//   dos modelos pessoais pela chave newAgent.hello.<id>); a v0.1.31 ainda não traz, igual à v0.1.28 (mesmo sha256);
 // - connectors/presets.ts e listing.ts: o conector Google Tasks (a v0.1.28 acrescentou PlanetScale e Meta Ads pelo
-//   Composio; o Google Calendar continua logo antes do Slack).
+//   Composio; a v0.1.31, ElevenLabs e os de `returnsToComputer`, e CONNECTOR_BRANDS ganhou 29 marcas; o Google Calendar
+//   continua logo antes do Slack, e o ComposioWay é o mesmo);
+// - connectors/oauth-return.ts: na v0.1.31 a volta pelo app de computador em 127.0.0.1 (RELAY_*), a do chat de fora
+//   (`view:`) e o `iss`; o DESKTOP_OAUTH_REDIRECT é o mesmo. O APP_MAIL_REDIRECT novo (agenteschat://first-run/return,
+//   a caixa de e-mail ligada no primeiro uso do celular) fica com o esquema deles: SERVIDOR faz uma troca por arquivo;
+// - plugins/installs.ts (v0.1.31): o X_APP_RETURN, a volta do login do X num plugin aberto pelo celular, para o app
+//   de iPhone Bora.Bot, que registra só o esquema borabot (mobile/README.md).
 export const SERVIDOR = [
   {
     caminho: 'packages/engine/src/email.ts',
-    sha256: 'a0f9bef54ddef3ee944db75f9c6ddaad76d0d991a4460bba4a2b601f584248aa',
+    sha256: '25d6eb2cdd3e36a55a87344aa133aee16a59c6636617b359889d1ed021c77340',
     de: '(typeof value === "string" ? appLocale([value], true) : null) ?? "en";',
     para: '(typeof value === "string" ? appLocale([value], true) : null) ?? "pt-BR";',
     porque: 'emailLocale: e-mail de quem não tem idioma salvo sai em pt-BR, não em inglês',
@@ -828,24 +951,31 @@ export const SERVIDOR = [
   },
   {
     caminho: 'packages/engine/src/connectors/presets.ts',
-    sha256: 'b7b8889731320f1316be16b39169cc9e9adc0befdc83e95f181f534ec4563414',
+    sha256: '43d2b67b58f6da8cd99329ee70b5e329eb1975260f92971e3b6bbd453f68e06c',
     de: '  },\n  {\n    id: "slack",',
     para: `  },\n${PRESET_TAREFAS}  {\n    id: "slack",`,
     porque: 'MCP_PRESETS: o Google Tasks pelo Composio, logo depois do Google Calendar',
   },
   {
     caminho: 'packages/engine/src/connectors/listing.ts',
-    sha256: 'c238b475935240cd1ac8cd1363d012cb7927273387e4538f92286bfec8bb06fe',
+    sha256: 'd457df298c5f35e3a45ffbccef489bf7bcbe38a96332dd9b1a45ee2896cd3187',
     de: '  "google-calendar": { file: "googlecalendar", color: "#4285F4" },\n',
     para: '  "google-calendar": { file: "googlecalendar", color: "#4285F4" },\n  "google-tasks": { file: "googletasks", color: "#2684FC" },\n',
     porque: 'CONNECTOR_BRANDS: o ícone do Google Tasks (marca/conectores/googletasks.svg) na cor da marca',
   },
   {
     caminho: 'packages/engine/src/connectors/oauth-return.ts',
-    sha256: '020fbc056bbc0a15f1293824aa828208163e167654653b69490b3b547d010128',
+    sha256: '171efa16245c177adc5e062edc47268e840fac0c0e52e46e76c724da1f8987f7',
     de: 'export const DESKTOP_OAUTH_REDIRECT = "agenteschat://desktop/connectors/oauth";',
     para: 'export const DESKTOP_OAUTH_REDIRECT = "borabot://desktop/connectors/oauth";',
     porque: 'volta do conector para o app de computador Bora.Bot, que registra só o esquema borabot',
+  },
+  {
+    caminho: 'packages/engine/src/plugins/installs.ts',
+    sha256: '5e268a6e0952ff32e6e595503bb865bc1b7e4d0991cc8e72c8e82b3c34a105c0',
+    de: 'export const X_APP_RETURN = "agenteschat://connectors/plugin-return";',
+    para: 'export const X_APP_RETURN = "borabot://connectors/plugin-return";',
+    porque: 'volta do login do X num plugin para o app de iPhone Bora.Bot, que registra só o esquema borabot',
   },
 ];
 // O manifesto do PWA (apps/web/public/manifest.webmanifest, ADR 0249): o que vale para quem instala o app. O verde é o
@@ -1028,7 +1158,7 @@ function bundlesDeIdioma(arquivos) {
   return achados;
 }
 
-export async function marcar({ origem, destino, nome, url, cor, dryRun = false, servidor = SERVIDOR, tema = true, rostos = true }) {
+export async function marcar({ origem, destino, nome, url, cor, dryRun = false, servidor = SERVIDOR, tema = true, rostos = true, trilho = true }) {
   validarNome(nome);
   url = validarUrl(url);
   cor = validarCor(cor);
@@ -1036,7 +1166,7 @@ export async function marcar({ origem, destino, nome, url, cor, dryRun = false, 
   const email = resolve(origem, EMAIL);
   const relatorio = {
     nome, url, cor, origem: resolve(origem), destino: destino && resolve(destino), dryRun,
-    arquivos: [], icones: [], idioma: [], cores: [], trechos: [], pacote: [], conectar: [], fundo: [], tarefas: [], apps: [], comprimidos: [], servidor: [], montagens: [], conectores: [], falhas: [], totais: {}, tema: null, rostos: null, renomeados: {}, mapas: null,
+    arquivos: [], icones: [], idioma: [], cores: [], trechos: [], pacote: [], conectar: [], fundo: [], tarefas: [], apps: [], comprimidos: [], servidor: [], montagens: [], conectores: [], falhas: [], totais: {}, tema: null, rostos: null, trilho: null, renomeados: {}, mapas: null,
   };
   const falhar = (mensagem) => relatorio.falhas.push(mensagem);
   if (!dryRun && !destino) throw new Error('falta --destino (ou use --dry-run)');
@@ -1089,6 +1219,13 @@ export async function marcar({ origem, destino, nome, url, cor, dryRun = false, 
     if (!arquivosWeb.includes(arquivo)) falhar(`ícone ${paraPosix(arquivo)}: não existe no dist (o upstream renomeou?)`);
     else icones.set(arquivo, await readFile(join(PASTA_ICONES, arquivo)));
   }
+  const imagensRunner = new Map();
+  for (const [variavel, arquivo] of RUNNER_IMAGENS) {
+    const png = await readFile(join(PASTA_RUNNER, arquivo)).catch(() => undefined);
+    if (!png) falhar(`${PASTA_RUNNER}${arquivo}: falta (rode marca/gerar-icones.sh)`);
+    else imagensRunner.set(variavel, png);
+  }
+  if (!arquivosWeb.includes(join(...RUNNER.split('/')))) falhar(`web: sem ${RUNNER}`);
   const familia = cor ? familiaCor(cor) : undefined;
   let produtoAba = 0;
   const trechos = [...trechosFront(nome), ...(tema ? TRECHOS_TEMA : []), ...(rostos ? TRECHOS_ROSTOS : [])].map((trecho) => ({ ...trecho, achados: 0, arquivos: [] }));
@@ -1102,6 +1239,13 @@ export async function marcar({ origem, destino, nome, url, cor, dryRun = false, 
     relatorio.rostos = { arquivo: rostosNovos.arquivo, imagens: rostosNovos.imagens.size, link: undefined };
     for (const falta of rostosNovos.faltas) falhar(`rostos: sem marca/rostos/${falta}`);
   }
+  // Trilho (marca/trilho.mjs): o script e a folha novos, ligados depois dos rostos, e as âncoras conferidas no dist.
+  const trilhoNovo = trilho ? await lerTrilho() : undefined;
+  const pendentesDoTrilho = trilhoNovo && pendentesTrilho(trilhoNovo.folha.css);
+  if (trilhoNovo) {
+    const ancoras = Object.values(pendentesDoTrilho).reduce((total, conjunto) => total + conjunto.size, 0);
+    relatorio.trilho = { script: trilhoNovo.script.arquivo, folha: trilhoNovo.folha.arquivo, ancoras, link: undefined };
+  }
 
   for (const arquivo of arquivosWeb) {
     const bytes = await readFile(join(web, arquivo));
@@ -1113,11 +1257,19 @@ export async function marcar({ origem, destino, nome, url, cor, dryRun = false, 
     }
     const posix = paraPosix(arquivo);
     const texto = /\.(?:js|html|css|webmanifest)$/.test(posix) ? decodificar(bytes) : undefined;
+    if (posix === RUNNER) {
+      const runner = marcarRunner(decodificar(bytes), nome, imagensRunner);
+      for (const falha of runner.falhas) falhar(`web/${RUNNER}: ${falha}`);
+      relatorio.runner = { sha256: createHash('sha256').update(runner.texto).digest('hex') };
+      saidaWeb.set(arquivo, { bytes: Buffer.from(runner.texto, 'utf8'), alterado: true });
+      continue;
+    }
     if (texto === undefined) {
       saidaWeb.set(arquivo, { bytes, alterado: false });
       continue;
     }
     if (pendentes && /\.(?:js|css)$/.test(posix)) riscarAncoras(pendentes, texto, posix.endsWith('.css'));
+    if (pendentesDoTrilho && /\.(?:js|css)$/.test(posix)) riscarTrilho(pendentesDoTrilho, texto, posix.endsWith('.css'));
     let novo = texto;
     const codigo = bundles.get(arquivo);
     if (codigo) {
@@ -1150,7 +1302,7 @@ export async function marcar({ origem, destino, nome, url, cor, dryRun = false, 
         else novo = novo.replace(de, () => item.para);
       }
       registrar('web', arquivo, contar(texto, NOME), resultado, { idioma: codigo, atribuicao: atribuicaoDepois });
-    } else if (posix === 'index.html' || posix === 'unavailable.html' || posix === 'screen.html' || posix === 'sw.js') {
+    } else if (['index.html', 'unavailable.html', 'screen.html', 'sw.js', 'public-drive.html', 'wiki-map.html'].includes(posix)) {
       const resultado = trocarNome(texto, nome, { protegerChaves: false });
       novo = resultado.texto;
       const extra = {};
@@ -1228,6 +1380,13 @@ export async function marcar({ origem, destino, nome, url, cor, dryRun = false, 
         novo = ligacao.html;
         relatorio.rostos.link = ligacao.estado;
       }
+      if (trilhoNovo && posix === 'index.html') {
+        const folhaTrilho = ligarFolha(novo, trilhoNovo.folha.arquivo, MARCA_TRILHO);
+        const script = folhaTrilho.estado === 'ligado' ? ligarScript(folhaTrilho.html, trilhoNovo.script.arquivo, MARCA_TRILHO) : folhaTrilho;
+        if (script.estado !== 'ligado') falhar(`web/index.html: trilho não ligado (${script.estado}; esperado 1 </body>)`);
+        novo = script.html;
+        relatorio.trilho.link = script.estado;
+      }
       const final = contarIdentificadores(novo);
       for (const chave of Object.keys(final)) if (final[chave] !== esperado[chave]) falhar(`web/${posix}: ${chave} ${esperado[chave]} esperados, ${final[chave]} no fim`);
       if (posix === 'index.html' && contar(novo, NOME)) falhar(`web/index.html: ${contar(novo, NOME)} "${NOME_UPSTREAM}" no fim (esperado 0)`);
@@ -1289,6 +1448,13 @@ export async function marcar({ origem, destino, nome, url, cor, dryRun = false, 
       if (arquivosWeb.includes(arquivo)) falhar(`web: ${arquivo} já existe no dist`);
       saidaWeb.set(arquivo, { bytes, alterado: true });
     }
+  }
+  if (trilhoNovo) {
+    for (const { arquivo, bytes } of [trilhoNovo.script, trilhoNovo.folha]) {
+      if (arquivosWeb.includes(arquivo)) falhar(`web: ${arquivo} já existe no dist`);
+      saidaWeb.set(arquivo, { bytes, alterado: true });
+    }
+    for (const falta of faltasTrilho(pendentesDoTrilho)) falhar(`trilho: ${falta} não existe no dist (o upstream mudou? revise marca/trilho.css e marca/trilho.js)`);
   }
   // Conectores novos: cada ícone de marca/conectores/ em connectors/ do dist, que não pode já ter um com o nome.
   for (const icone of await listar(PASTA_CONECTORES)) {
@@ -1431,11 +1597,13 @@ export function formatarRelatorio(relatorio) {
   linhas.push(`  idioma ${IDIOMA_PADRAO}: ${relatorio.idioma.map((item) => `${item.arquivo} ${item.estado}`).join(', ') || '-'}`);
   linhas.push(`  cor: ${relatorio.cor ? relatorio.cores.map((item) => `${item.arquivo} ${item.trocas}`).join(', ') : `sem --cor (fica ${COR_UPSTREAM.agent})`}`);
   for (const trecho of relatorio.trechos) linhas.push(`  trecho ${trecho.id}: ${trecho.achados}x em ${trecho.arquivos.join(', ') || '-'}`);
+  if (relatorio.runner) linhas.push(`  runner sha256 ${relatorio.runner.sha256} (o --runner-sha256 do agentic-platform muda no mesmo deploy)`);
   linhas.push(`  mapas de código: ${relatorio.mapas?.arquivos ?? 0} .map fora, ${relatorio.mapas?.linhas ?? 0} arquivos sem a linha sourceMappingURL`);
   linhas.push(`  pré-comprimidos regerados (.br/.gz de arquivo alterado): ${relatorio.comprimidos.length}`);
   linhas.push(`  cache: ${Object.keys(relatorio.renomeados).length} arquivos de assets/ com nome novo (alterados pela marca e quem os cita)`);
   linhas.push(`  tema: ${relatorio.tema ? `${relatorio.tema.arquivo} ${relatorio.tema.link ?? 'não ligado'} no index.html, ${relatorio.tema.ancoras} âncoras do upstream conferidas` : 'desligado (--sem-tema)'}`);
   linhas.push(`  rostos: ${relatorio.rostos ? `${relatorio.rostos.arquivo} ${relatorio.rostos.link ?? 'não ligado'} no index.html, ${relatorio.rostos.imagens} imagens em /rostos/` : 'desligado (--sem-rostos)'}`);
+  linhas.push(`  trilho: ${relatorio.trilho ? `${relatorio.trilho.script} e ${relatorio.trilho.folha} ${relatorio.trilho.link ?? 'não ligado'} no index.html, ${relatorio.trilho.ancoras} âncoras do upstream conferidas` : 'desligado (--sem-trilho)'}`);
   for (const item of relatorio.servidor) linhas.push(`  servidor/${item.caminho}: sha256 ${item.sha256} conferido; ${item.porque}`);
   for (const item of relatorio.pacote) linhas.push(`  pacote ${item.idioma} ${item.chave}: ${item.achados}x`);
   for (const item of relatorio.conectar) linhas.push(`  conectar ${item.idioma} ${item.chave}: ${item.achados}x`);
@@ -1461,17 +1629,18 @@ export function formatarRelatorio(relatorio) {
 }
 
 function uso(mensagem) {
-  return `${mensagem ? `${mensagem}\n` : ''}uso: bun marca/marca.mjs --origem /app --destino /out --nome NOME --url https://host [--cor '#rrggbb'] [--sem-tema] [--sem-rostos] [--dry-run]`;
+  return `${mensagem ? `${mensagem}\n` : ''}uso: bun marca/marca.mjs --origem /app --destino /out --nome NOME --url https://host [--cor '#rrggbb'] [--sem-tema] [--sem-rostos] [--sem-trilho] [--dry-run]`;
 }
 
 export function lerArgumentos(argv) {
-  const opcoes = { dryRun: false, tema: true, rostos: true };
+  const opcoes = { dryRun: false, tema: true, rostos: true, trilho: true };
   const valores = { '--origem': 'origem', '--destino': 'destino', '--nome': 'nome', '--url': 'url', '--cor': 'cor' };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--dry-run') opcoes.dryRun = true;
     else if (arg === '--sem-tema') opcoes.tema = false;
     else if (arg === '--sem-rostos') opcoes.rostos = false;
+    else if (arg === '--sem-trilho') opcoes.trilho = false;
     else if (valores[arg]) {
       if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new Error(uso(`${arg} sem valor`));
       opcoes[valores[arg]] = argv[++i];

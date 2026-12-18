@@ -212,6 +212,26 @@ html:root,
   color: #ffffff;
 }
 
+/* ── Mensagens diretas em duas linhas: um traço entre uma conversa e a seguinte ── */
+.sidebar:not([data-rail="true"]) [data-section="people"] .sidebar__section-body
+  > :is(.sidebar__item--lines, .sidebar__row:has(> .sidebar__item--lines))
+  + :is(.sidebar__item--lines, .sidebar__row:has(> .sidebar__item--lines)) {
+  position: relative;
+  margin-top: 9px;
+}
+.sidebar:not([data-rail="true"]) [data-section="people"] .sidebar__section-body
+  > :is(.sidebar__item--lines, .sidebar__row:has(> .sidebar__item--lines))
+  + :is(.sidebar__item--lines, .sidebar__row:has(> .sidebar__item--lines))::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 8px;
+  right: 8px;
+  height: 1px;
+  background: var(--bora-side-line);
+  pointer-events: none;
+}
+
 /* ── Cabeçalho do canal: fundo liso, borda de 1 px e título forte ── */
 .channel__header {
   background: var(--pane);
@@ -328,9 +348,9 @@ html:root .ac-sky {
   background: transparent;
   box-shadow: inset 0 0 0 2px var(--faint);
 }
-/* Figurinhas (os agentes em pixels, ADR 0091 do upstream): a aba do seletor some até existir um pacote em feltro, e
-   as já mandadas (no chat, no aviso de entrada, no plano do time) não aparecem. Trocá-las pelo rosto de cada agente pede
-   um trecho no chunk (o adesivo não leva o nome); fica para depois. */
+/* Figurinhas (os agentes em pixels, ADR 0091 do upstream): a aba do seletor some até existir um pacote em feltro, e o
+   canvas não aparece. As já mandadas (no chat, no aviso de entrada, no plano do time) voltam como o rosto do agente
+   (trecho figurinha-rosto, marca/rostos.mjs e rostos.css), sem o --sem-rostos. */
 .ac-picker .ac-seg__item[id$="-trigger-stickers"],
 .ac-picker .ac-stickers,
 .ac-sticker {
@@ -403,4 +423,65 @@ html:root .ac-sky {
 /* O brilho em pixels quando um passo do checklist da primeira mensagem se conclui. */
 .setup-cl__burst {
   display: none;
+}
+/* Capa do onboarding (dono) e do /welcome (membro): o céu em pixel continua escondido (html:root .ac-sky), e no lugar
+   dele o degradê do céu do sapo, que a máscara do upstream já apaga para baixo. */
+.onbw__cover {
+  background: linear-gradient(#8cc3ff, #e3eefd);
+}
+/* "Onde fica o seu workspace?" (HostingScene) e a primeira tela do app de computador (PlaceScene): a trilha entre o
+   time e o computador em bolinhas; no Cloud, a nuvem em pixel e o agente do produto viram o sapo. O computador liso
+   vem do trecho computador-liso (marca/rostos.mjs). */
+.ac-hosting__trail i {
+  border-radius: 50%;
+}
+.ac-place__cloud,
+.ac-place__brand > .ac-avatar {
+  display: none;
+}
+.ac-place__brand::before {
+  content: "";
+  width: 76px;
+  height: 76px;
+  border-radius: 22%;
+  background: url("/favicon.svg") center / cover no-repeat;
+}
+/* Revisão das ferramentas de um conector: a barra de proporção numa pílula e a legenda de cantos redondos; as cores
+   lisas e o sapo vêm dos trechos niveis-lisos e revisao-sapo (marca/tema.mjs). */
+.ac-toolpx-bar canvas {
+  border-radius: 9px;
+}
+.ac-toolpx-swatch {
+  border-radius: 3px;
+}
+/* Marcas de cada passo do agente (PixelDone, PixelFail, PixelStop): feito, uma bolinha verde; falhou, um "!" branco
+   num círculo vermelho; parado, um quadrado cinza de cantos redondos. Do tamanho da marca (--mark-size), no lugar dos
+   pixels do upstream; a animação de entrada e a do quadrado que respira ficam. */
+:root {
+  --bora-feito: #1f8a4c;
+  --bora-falhou: #c2362b;
+  --bora-parado: #76766f;
+}
+.ac-pixdone::before,
+.ac-pixfail::before {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: center / contain no-repeat;
+}
+.ac-pixdone::before {
+  background-image: radial-gradient(circle closest-side, var(--bora-feito) 57%, transparent calc(57% + 0.5px));
+}
+.ac-pixfail::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 112 112'%3E%3Ccircle cx='56' cy='56' r='42' fill='%23c2362b'/%3E%3Crect x='50' y='30' width='12' height='36' rx='6' fill='white'/%3E%3Ccircle cx='56' cy='82' r='7' fill='white'/%3E%3C/svg%3E");
+}
+.ac-pixfail::after {
+  content: none;
+}
+.ac-pixstop > span {
+  width: 61%;
+  height: 61%;
+  border-radius: 26%;
+  background: var(--bora-parado);
 }

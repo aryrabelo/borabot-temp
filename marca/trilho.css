@@ -1,0 +1,172 @@
+/*
+ * Trilho de workspaces do Bora.Bot (marca/trilho.mjs): a coluna à esquerda, como a do Slack, com o logo de cada
+ * workspace, as não lidas no canto, o aberto destacado e o "+" no fim. O script põe data-bora-trilho no <html> quando
+ * há um workspace aberto; em tela estreita (≤ 760 px, onde a barra lateral do app vira gaveta) o trilho não aparece.
+ * Um tom abaixo da barra lateral do tema (--bora-side). As classes bora-* são nossas; o resto é conferido no dist.
+ */
+:root {
+  --bora-trilho-largura: 64px;
+  --bora-trilho-fundo: #134427;
+  --bora-trilho-borda: rgb(255 255 255 / 0.1);
+  --bora-trilho-anel: #ffffff;
+  --bora-trilho-contagem: #e01e5a;
+}
+[data-theme="dark"] {
+  --bora-trilho-fundo: #0d361d;
+}
+
+.bora-trilho {
+  display: none;
+}
+
+@media (min-width: 761px) {
+  html[data-bora-trilho] .bora-trilho {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    width: var(--bora-trilho-largura);
+    padding: 12px 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+    background: var(--bora-trilho-fundo);
+    border-right: 1px solid var(--bora-trilho-borda);
+    box-sizing: border-box;
+  }
+  html[data-bora-trilho][data-desktop] .bora-trilho {
+    top: var(--titlebar-h);
+  }
+  html[data-bora-trilho] .shell {
+    margin-left: var(--bora-trilho-largura);
+  }
+}
+
+.bora-trilho__lista {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.bora-trilho__item,
+.bora-trilho__mais {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  cursor: pointer;
+}
+.bora-trilho__item:focus-visible,
+.bora-trilho__mais:focus-visible {
+  outline: 2px solid var(--bora-trilho-anel);
+  outline-offset: 2px;
+}
+
+.bora-trilho__marca {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 8px;
+  box-shadow: 0 0 0 2px transparent;
+  transition: box-shadow 0.12s ease-out, opacity 0.12s ease-out;
+  opacity: 0.72;
+}
+.bora-trilho__marca img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.bora-trilho__escura {
+  background: #ffffff;
+}
+.bora-trilho__clara {
+  background: #1c1c1b;
+}
+.bora-trilho__escura img,
+.bora-trilho__clara img {
+  width: 76%;
+  height: 76%;
+}
+.bora-trilho__padrao {
+  background: rgb(255 255 255 / 0.12);
+}
+.bora-trilho__padrao img {
+  width: 72%;
+  height: 72%;
+}
+
+.bora-trilho__item:hover .bora-trilho__marca {
+  opacity: 1;
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.35);
+}
+.bora-trilho__item[aria-current="page"] .bora-trilho__marca {
+  opacity: 1;
+  box-shadow:
+    0 0 0 2px var(--bora-trilho-fundo),
+    0 0 0 4px var(--bora-trilho-anel);
+}
+
+.bora-trilho__contagem {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 2px solid var(--bora-trilho-fundo);
+  border-radius: 9px;
+  background: var(--bora-trilho-contagem);
+  color: #ffffff;
+  font: 700 11px/14px system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.bora-trilho__mais {
+  flex: none;
+  border-radius: 8px;
+  width: 36px;
+  height: 36px;
+  background: rgb(255 255 255 / 0.12);
+  color: #ffffff;
+  transition: background 0.12s ease-out;
+}
+.bora-trilho__mais:hover {
+  background: rgb(255 255 255 / 0.22);
+}
+.bora-trilho__mais::before,
+.bora-trilho__mais::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  transform: translate(-50%, -50%);
+}
+.bora-trilho__mais::after {
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bora-trilho__marca,
+  .bora-trilho__mais {
+    transition: none;
+  }
+}
