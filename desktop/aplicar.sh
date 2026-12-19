@@ -7,13 +7,13 @@
 # TAG: padrão o TAG do UPSTREAM (o pin do deploy). PASTA: nova (ou vazia); padrão ~/Sites/temp-files/<ts>-desktop-bora.
 # Env: CHAT_UPSTREAM_CLONE (clone do agentes-chat/agentes-chat com a tag),
 #      BORABOT_DESKTOP_SERVIDOR (o servidor do app: https://host; padrão https://app.bora.bot),
-#      BORABOT_DESKTOP_VERSAO (versão do app, linha própria; padrão 0.3.2).
+#      BORABOT_DESKTOP_VERSAO (versão do app, linha própria; padrão 0.3.3).
 set -euo pipefail
 
 DESKTOP_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 UPSTREAM=${CHAT_UPSTREAM_CLONE:-$HOME/Sites/temp-files/20261127-bump-0118/upstream}
 SERVIDOR=${BORABOT_DESKTOP_SERVIDOR:-https://app.bora.bot}
-VERSAO=${BORABOT_DESKTOP_VERSAO:-0.3.2}
+VERSAO=${BORABOT_DESKTOP_VERSAO:-0.3.3}
 NOME="Bora.Bot"
 APP_ID="bot.bora.desktop"
 ESQUEMA="borabot"

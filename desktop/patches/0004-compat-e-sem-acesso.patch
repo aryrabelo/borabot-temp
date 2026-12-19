@@ -1,0 +1,643 @@
+diff --git a/apps/desktop/src-tauri/Cargo.toml b/apps/desktop/src-tauri/Cargo.toml
+index 4a3ca01..d9dcc08 100644
+--- a/apps/desktop/src-tauri/Cargo.toml
++++ b/apps/desktop/src-tauri/Cargo.toml
+@@ -70,6 +70,7 @@ windows = { version = "0.62", features = [
+     "Win32_Graphics_Dwm",
+     "Win32_Graphics_Gdi",
+     "Win32_System_LibraryLoader",
++    "Win32_System_Registry",
+     "Win32_System_StationsAndDesktops",
+     "Win32_System_SystemInformation",
+     "Win32_UI_Input_KeyboardAndMouse",
+diff --git a/apps/desktop/src-tauri/build.rs b/apps/desktop/src-tauri/build.rs
+index 5339c72..16e184a 100644
+--- a/apps/desktop/src-tauri/build.rs
++++ b/apps/desktop/src-tauri/build.rs
+@@ -44,6 +44,7 @@ const COMMANDS: &[&str] = &[
+     "cover_hold",
+     "cover_server",
+     "cover_details",
++    "cover_unreachable",
+     "window_button",
+     "this_mac_listening",
+     "local_server_status",
+diff --git a/apps/desktop/src-tauri/capabilities/cover.json b/apps/desktop/src-tauri/capabilities/cover.json
+index 5b01972..d1382a2 100644
+--- a/apps/desktop/src-tauri/capabilities/cover.json
++++ b/apps/desktop/src-tauri/capabilities/cover.json
+@@ -12,6 +12,7 @@
+     "allow-cover-hold",
+     "allow-cover-server",
+     "allow-cover-details",
++    "allow-cover-unreachable",
+     "allow-servers-get",
+     "allow-server-choose",
+     "allow-local-server-status",
+diff --git a/apps/desktop/src-tauri/src/crash.rs b/apps/desktop/src-tauri/src/crash.rs
+index de87c73..a462a95 100644
+--- a/apps/desktop/src-tauri/src/crash.rs
++++ b/apps/desktop/src-tauri/src/crash.rs
+@@ -107,7 +107,7 @@ pub fn install() {
+             }
+         }
+         if std::env::var_os(NO_BOX_VAR).is_none() {
+-            show_box(&box_text(&message, code.as_deref(), dir.as_ref()));
++            show_box(&box_text(&message, code.as_deref(), dir.as_ref(), crate::diag::box_hint()));
+         }
+     }));
+     if std::env::var_os(TEST_VAR).is_some_and(|v| v == "1") {
+@@ -134,6 +134,8 @@ fn start_sentry(dsn: &str, version: &str) -> bool {
+         .before_send(|event| Some(scrub(event)));
+     // Kept for the life of the process: dropping it would end the client.
+     std::mem::forget(sentry::init(options));
++    // Windows' compatibility mode as this opening found it (diag.rs): `none`, or the value.
++    sentry::configure_scope(|scope| scope.set_tag("compat_layer", crate::diag::compat().tag()));
+     true
+ }
+ 
+@@ -222,7 +224,8 @@ fn scrub(mut event: sentry::protocol::Event<'static>) -> sentry::protocol::Event
+ }
+ 
+ /// The box: the cause, and the report's code or where the log is.
+-fn box_text(message: &str, code: Option<&str>, log: Option<&PathBuf>) -> String {
++/// `hint`: what the person can change (the compatibility mode for all users, diag.rs).
++fn box_text(message: &str, code: Option<&str>, log: Option<&PathBuf>, hint: Option<&str>) -> String {
+     let cause: String = message.lines().next().unwrap_or_default().chars().take(200).collect();
+     let tail = match code {
+         Some(code) => format!("Já enviamos o relatório (código {code})."),
+@@ -231,7 +234,8 @@ fn box_text(message: &str, code: Option<&str>, log: Option<&PathBuf>) -> String
+             None => "Não foi possível enviar o relatório.".to_string(),
+         },
+     };
+-    format!("O Bora.Bot parou por causa de um erro.\n\n{cause}\n\n{tail}")
++    let hint = hint.map(|h| format!("\n\n{h}")).unwrap_or_default();
++    format!("O Bora.Bot parou por causa de um erro.\n\n{cause}{hint}\n\n{tail}")
+ }
+ 
+ #[cfg(target_os = "windows")]
+@@ -299,9 +303,11 @@ mod tests {
+     #[test]
+     fn the_box_says_the_code_or_where_the_log_is() {
+         let dir = PathBuf::from("logs");
+-        let sent = box_text("boom\nsecond line", Some("1a2b3c4d"), Some(&dir));
++        let sent = box_text("boom\nsecond line", Some("1a2b3c4d"), Some(&dir), None);
+         assert_eq!(sent, "O Bora.Bot parou por causa de um erro.\n\nboom\n\nJá enviamos o relatório (código 1a2b3c4d).");
+-        let not_sent = box_text("boom", None, Some(&dir));
++        let hinted = box_text("boom", Some("1a2b3c4d"), None, Some("Desmarque o modo."));
++        assert_eq!(hinted, "O Bora.Bot parou por causa de um erro.\n\nboom\n\nDesmarque o modo.\n\nJá enviamos o relatório (código 1a2b3c4d).");
++        let not_sent = box_text("boom", None, Some(&dir), None);
+         assert!(not_sent.ends_with(&format!("Não foi possível enviar o relatório. O registro está em {}", dir.join("window.log").display())));
+     }
+ }
+diff --git a/apps/desktop/src-tauri/src/diag.rs b/apps/desktop/src-tauri/src/diag.rs
+new file mode 100644
+index 0000000..29c038a
+--- /dev/null
++++ b/apps/desktop/src-tauri/src/diag.rs
+@@ -0,0 +1,474 @@
++//! Bora.Bot (modificado do agentes.chat): two things a person's computer can do to the app that the app can't see from
++//! the inside, and the report of each (sent like crash.rs: only with a DSN, the same scrubbing).
++//!
++//! Windows' compatibility mode ("Run this program in compatibility mode for Windows 8", the value named after the exe in
++//! `AppCompatFlags\Layers`): under it the system says it is 6.2 and WebView2 won't make the window (HRESULT 0x80070578,
++//! agentes-chat/agentes-chat#636). The first line of `run` removes the person's own value (HKCU) and opens the app again
++//! once, without it; a value for all users (HKLM) needs an administrator, so the crash box says where to turn it off.
++//! The report carries the value as the `compat_layer` tag (`none` without one).
++//!
++//! The cover's "Can't reach <host>" (cover/main.ts `reachable`): the web view's `fetch` says nothing of why. After 20 s
++//! of it the cover asks here (`cover_unreachable`), and once per opening the app asks the same `/api/health` with its
++//! own HTTP client (ureq, outside WebView2) and reports which step failed: DNS, refused, timeout, TLS, an HTTP status,
++//! or nothing (`probe=ok webview=fail`: something only in front of the web view, a proxy or an antivirus). With it,
++//! whether the system has a proxy or a PAC (yes/no, never the address) and WebView2's version.
++
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::OnceLock;
++use std::time::Duration;
++
++use tauri::{AppHandle, Manager};
++
++/// Set on the app opened again without the compatibility value: the value it had (no loop, and the report keeps it).
++const RELAUNCH_VAR: &str = "BORABOT_COMPAT_REMOVIDO";
++/// Windows puts the layers in force here, and a child inherits them: the app opened again goes without it.
++const SHIM_VAR: &str = "__COMPAT_LAYER";
++#[cfg(target_os = "windows")]
++const LAYERS_KEY: &str = r"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
++/// How long the cover's server may take to answer the app's own probe.
++const PROBE_DEADLINE: Duration = Duration::from_secs(10);
++
++/// What the compatibility check found, read once at the first line of `run`.
++static COMPAT: OnceLock<Compat> = OnceLock::new();
++/// The cover's report went in this opening.
++static REPORTED: AtomicBool = AtomicBool::new(false);
++
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub enum Compat {
++    /// No value for this exe.
++    None,
++    /// The person's value (HKCU) was removed: open again, without it.
++    Removed(String),
++    /// This is the app opened again; the value it had.
++    Relaunched(String),
++    /// The person's value is there and couldn't be removed.
++    Stuck(String),
++    /// A value for all users (HKLM): only an administrator removes it.
++    Machine(String),
++}
++
++impl Compat {
++    /// The `compat_layer` tag: the value, or `none`.
++    pub fn tag(&self) -> &str {
++        match self {
++            Compat::None => "none",
++            Compat::Removed(v) | Compat::Relaunched(v) | Compat::Stuck(v) | Compat::Machine(v) => v,
++        }
++    }
++}
++
++/// Where the values live: the registry on Windows, a fake in the tests.
++pub trait Layers {
++    fn user(&self, exe: &str) -> Option<String>;
++    fn machine(&self, exe: &str) -> Option<String>;
++    fn remove_user(&self, exe: &str) -> bool;
++}
++
++/// What to do about this exe's values. `relaunched`: the marker of the app opened again (the value it had).
++pub fn decide(layers: &impl Layers, exe: &str, relaunched: Option<String>) -> Compat {
++    if let Some(value) = relaunched {
++        return Compat::Relaunched(value);
++    }
++    if let Some(value) = layers.user(exe).filter(|v| !v.trim().is_empty()) {
++        return if layers.remove_user(exe) { Compat::Removed(value) } else { Compat::Stuck(value) };
++    }
++    match layers.machine(exe).filter(|v| !v.trim().is_empty()) {
++        Some(value) => Compat::Machine(value),
++        None => Compat::None,
++    }
++}
++
++/// The first line of `run`, before the crash hook: the person's compatibility value goes and the app opens again
++/// without it, this process waiting for that one and leaving with its exit code. Elsewhere than Windows, nothing.
++pub fn compat_check() {
++    let found = check_here();
++    if let Compat::Removed(value) = &found {
++        relaunch(value);
++    }
++    let _ = COMPAT.set(found);
++}
++
++#[cfg(target_os = "windows")]
++fn check_here() -> Compat {
++    let Some(exe) = std::env::current_exe().ok().and_then(|p| p.to_str().map(str::to_string)) else {
++        return Compat::None;
++    };
++    let relaunched = std::env::var(RELAUNCH_VAR).ok().filter(|v| !v.is_empty());
++    decide(&registry::Registry, &exe, relaunched)
++}
++
++#[cfg(not(target_os = "windows"))]
++fn check_here() -> Compat {
++    Compat::None
++}
++
++fn relaunch(value: &str) {
++    let Ok(exe) = std::env::current_exe() else { return };
++    let child = std::process::Command::new(exe)
++        .args(std::env::args_os().skip(1))
++        .env(RELAUNCH_VAR, value)
++        .env_remove(SHIM_VAR)
++        .status();
++    // Not opened again: this process goes on, under the layer (the crash box and the report say so).
++    if let Ok(status) = child {
++        std::process::exit(status.code().unwrap_or(1));
++    }
++}
++
++/// What `compat_check` found (`None` before it ran).
++pub fn compat() -> Compat {
++    COMPAT.get().cloned().unwrap_or(Compat::None)
++}
++
++/// The crash box's line when the compatibility mode is on for all users (or couldn't be removed).
++pub fn box_hint() -> Option<&'static str> {
++    match COMPAT.get()? {
++        Compat::Machine(_) | Compat::Stuck(_) => Some(
++            "O modo de compatibilidade do Windows está ligado para o Bora.Bot. Desmarque \"Executar este programa em modo \
++             de compatibilidade\" em Propriedades › Compatibilidade › \"Alterar configurações para todos os usuários\".",
++        ),
++        _ => None,
++    }
++}
++
++#[cfg(target_os = "windows")]
++mod registry {
++    use windows::core::PCWSTR;
++    use windows::Win32::Foundation::ERROR_SUCCESS;
++    use windows::Win32::System::Registry::{
++        RegDeleteKeyValueW, RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
++    };
++
++    fn wide(s: &str) -> Vec<u16> {
++        s.encode_utf16().chain(Some(0)).collect()
++    }
++
++    pub fn string(root: HKEY, key: &str, name: &str) -> Option<String> {
++        let (key, name) = (wide(key), wide(name));
++        let mut bytes = 0u32;
++        let size = unsafe {
++            RegGetValueW(root, PCWSTR(key.as_ptr()), PCWSTR(name.as_ptr()), RRF_RT_REG_SZ, None, None, Some(&mut bytes))
++        };
++        if size != ERROR_SUCCESS || bytes == 0 {
++            return None;
++        }
++        let mut buf = vec![0u16; (bytes as usize).div_ceil(2)];
++        let read = unsafe {
++            RegGetValueW(
++                root,
++                PCWSTR(key.as_ptr()),
++                PCWSTR(name.as_ptr()),
++                RRF_RT_REG_SZ,
++                None,
++                Some(buf.as_mut_ptr().cast()),
++                Some(&mut bytes),
++            )
++        };
++        if read != ERROR_SUCCESS {
++            return None;
++        }
++        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
++        Some(String::from_utf16_lossy(&buf[..end]))
++    }
++
++    pub fn dword(root: HKEY, key: &str, name: &str) -> Option<u32> {
++        let (key, name) = (wide(key), wide(name));
++        let mut value = 0u32;
++        let mut bytes = 4u32;
++        let read = unsafe {
++            RegGetValueW(
++                root,
++                PCWSTR(key.as_ptr()),
++                PCWSTR(name.as_ptr()),
++                RRF_RT_REG_DWORD,
++                None,
++                Some((&mut value as *mut u32).cast()),
++                Some(&mut bytes),
++            )
++        };
++        (read == ERROR_SUCCESS).then_some(value)
++    }
++
++    pub struct Registry;
++
++    impl super::Layers for Registry {
++        fn user(&self, exe: &str) -> Option<String> {
++            string(HKEY_CURRENT_USER, super::LAYERS_KEY, exe)
++        }
++        fn machine(&self, exe: &str) -> Option<String> {
++            string(HKEY_LOCAL_MACHINE, super::LAYERS_KEY, exe)
++        }
++        fn remove_user(&self, exe: &str) -> bool {
++            let (key, name) = (wide(super::LAYERS_KEY), wide(exe));
++            unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(name.as_ptr())) == ERROR_SUCCESS }
++        }
++    }
++
++    pub const INTERNET_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
++}
++
++/// Which step of reaching the server failed, as the app's own client saw it.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub enum Class {
++    Ok,
++    Dns,
++    Refused,
++    Timeout,
++    Tls,
++    Reset,
++    Proxy,
++    Connect,
++    Http(u16),
++    Other,
++}
++
++impl Class {
++    pub fn name(&self) -> String {
++        match self {
++            Class::Ok => "ok".into(),
++            Class::Dns => "dns".into(),
++            Class::Refused => "refused".into(),
++            Class::Timeout => "timeout".into(),
++            Class::Tls => "tls".into(),
++            Class::Reset => "reset".into(),
++            Class::Proxy => "proxy".into(),
++            Class::Connect => "connect".into(),
++            Class::Http(code) => format!("http-{code}"),
++            Class::Other => "other".into(),
++        }
++    }
++}
++
++/// A transport error's step: ureq's kind, the `io::Error` under it (if any) and its whole text.
++pub fn classify(kind: ureq::ErrorKind, io: Option<std::io::ErrorKind>, text: &str) -> Class {
++    use std::io::ErrorKind as Io;
++    use ureq::ErrorKind as K;
++    let lower = text.to_ascii_lowercase();
++    let tls = ["certificate", "tls", "handshake", "alert", "rustls"].iter().any(|w| lower.contains(w));
++    match (kind, io) {
++        (K::Dns, _) => Class::Dns,
++        (K::ProxyConnect | K::ProxyUnauthorized | K::InvalidProxyUrl, _) => Class::Proxy,
++        (_, Some(Io::TimedOut | Io::WouldBlock)) => Class::Timeout,
++        (_, Some(Io::ConnectionRefused)) => Class::Refused,
++        _ if tls => Class::Tls,
++        (_, Some(Io::ConnectionReset | Io::ConnectionAborted | Io::UnexpectedEof)) => Class::Reset,
++        _ if lower.contains("timed out") => Class::Timeout,
++        (K::ConnectionFailed, _) => Class::Connect,
++        _ => Class::Other,
++    }
++}
++
++/// The deepest `io::Error` kind under an error, if one is there.
++fn io_kind(err: &(dyn std::error::Error + 'static)) -> Option<std::io::ErrorKind> {
++    let mut found = None;
++    let mut at = Some(err);
++    while let Some(e) = at {
++        if let Some(io) = e.downcast_ref::<std::io::Error>() {
++            found = Some(io.kind());
++        }
++        at = e.source();
++    }
++    found
++}
++
++/// The error's whole chain in one line.
++fn chain(err: &(dyn std::error::Error + 'static)) -> String {
++    let mut text = err.to_string();
++    let mut at = err.source();
++    while let Some(e) = at {
++        let more = e.to_string();
++        if !text.contains(&more) {
++            text.push_str(": ");
++            text.push_str(&more);
++        }
++        at = e.source();
++    }
++    text
++}
++
++/// `GET <server>/api/health` with the app's own client: the step that failed and its words.
++fn probe(server: &str) -> (Class, String) {
++    match ureq::get(&format!("{server}/api/health")).timeout(PROBE_DEADLINE).call() {
++        Ok(response) => (Class::Ok, format!("status {}", response.status())),
++        Err(ureq::Error::Status(code, _)) => (Class::Http(code), format!("status {code}")),
++        Err(ureq::Error::Transport(t)) => {
++            let text = chain(&t);
++            (classify(t.kind(), io_kind(&t), &text), text)
++        }
++    }
++}
++
++/// The system's proxy, as yes/no: (a proxy server on, a PAC address set). Never their values.
++#[cfg(target_os = "windows")]
++fn system_proxy() -> (bool, bool) {
++    use windows::Win32::System::Registry::HKEY_CURRENT_USER;
++    let on = registry::dword(HKEY_CURRENT_USER, registry::INTERNET_KEY, "ProxyEnable").is_some_and(|v| v != 0);
++    let pac = registry::string(HKEY_CURRENT_USER, registry::INTERNET_KEY, "AutoConfigURL").is_some_and(|v| !v.is_empty());
++    (on, pac)
++}
++
++#[cfg(not(target_os = "windows"))]
++fn system_proxy() -> (bool, bool) {
++    (false, false)
++}
++
++fn yes(b: bool) -> &'static str {
++    if b { "yes" } else { "no" }
++}
++
++/// The report's title: the probe's step, or that only the web view fails.
++pub fn title(class: &Class) -> String {
++    match class {
++        Class::Ok => "cover unreachable: probe=ok webview=fail".into(),
++        other => format!("cover unreachable: {}", other.name()),
++    }
++}
++
++/// The cover's page couldn't reach the server for 20 s: once per opening, the app's own probe and its report (with a
++/// DSN), and its line in `window.log`.
++#[tauri::command]
++pub fn cover_unreachable(app: AppHandle, webview: tauri::Webview, online: bool) -> Result<(), String> {
++    if webview.label() != crate::cover::LABEL {
++        return Err("only the cover asks this".into());
++    }
++    if REPORTED.swap(true, Ordering::SeqCst) {
++        return Ok(());
++    }
++    let Some(site) = crate::main_window::site(&app) else { return Ok(()) };
++    let server = site.origin().ascii_serialization();
++    let host = site.host_str().unwrap_or_default().to_string();
++    let log = app.path().app_log_dir().ok();
++    let version = app.package_info().version.to_string();
++    tauri::async_runtime::spawn_blocking(move || {
++        let (class, detail) = probe(&server);
++        let (proxy, pac) = system_proxy();
++        let env_proxy = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY"]
++            .iter()
++            .any(|v| std::env::var_os(v).is_some_and(|v| !v.is_empty()));
++        let webview2 = tauri::webview_version().unwrap_or_else(|_| "unknown".into());
++        let title = title(&class);
++        if let Some(dir) = &log {
++            crate::health::write_line(dir, &version, &format!("{title} ({detail}; proxy={} pac={})", yes(proxy), yes(pac)));
++        }
++        let mut event = sentry::protocol::Event {
++            level: sentry::Level::Error,
++            message: Some(title),
++            ..Default::default()
++        };
++        for (key, value) in [
++            ("kind", "cover_unreachable".to_string()),
++            ("server_host", host),
++            ("online", online.to_string()),
++            ("probe", if class == Class::Ok { "ok" } else { "fail" }.into()),
++            ("probe_class", class.name()),
++            ("webview", "fail".into()),
++            ("proxy", yes(proxy).into()),
++            ("pac", yes(pac).into()),
++            ("env_proxy", yes(env_proxy).into()),
++            ("webview2", webview2),
++            ("compat_layer", compat().tag().to_string()),
++        ] {
++            event.tags.insert(key.into(), value);
++        }
++        event.extra.insert("probe_detail".into(), detail.into());
++        sentry::capture_event(event);
++        if let Some(client) = sentry::Hub::current().client() {
++            client.flush(Some(Duration::from_secs(5)));
++        }
++    });
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::cell::RefCell;
++    use std::collections::HashMap;
++    use std::io::ErrorKind as Io;
++    use ureq::ErrorKind as K;
++
++    #[derive(Default)]
++    struct Fake {
++        user: RefCell<HashMap<String, String>>,
++        machine: HashMap<String, String>,
++        locked: bool,
++    }
++
++    impl Layers for Fake {
++        fn user(&self, exe: &str) -> Option<String> {
++            self.user.borrow().get(exe).cloned()
++        }
++        fn machine(&self, exe: &str) -> Option<String> {
++            self.machine.get(exe).cloned()
++        }
++        fn remove_user(&self, exe: &str) -> bool {
++            !self.locked && self.user.borrow_mut().remove(exe).is_some()
++        }
++    }
++
++    const EXE: &str = r"C:\Users\maria\AppData\Local\Bora.Bot\agentes-desktop.exe";
++
++    #[test]
++    fn the_persons_value_goes_and_the_app_opens_again_once() {
++        let fake = Fake::default();
++        fake.user.borrow_mut().insert(EXE.into(), "~ WIN8RTM".into());
++        assert_eq!(decide(&fake, EXE, None), Compat::Removed("~ WIN8RTM".into()));
++        assert!(fake.user.borrow().is_empty(), "the value was removed");
++        // The app opened again keeps the value it had and opens nothing more, even if the value came back.
++        fake.user.borrow_mut().insert(EXE.into(), "~ WIN8RTM".into());
++        assert_eq!(decide(&fake, EXE, Some("~ WIN8RTM".into())), Compat::Relaunched("~ WIN8RTM".into()));
++        assert_eq!(fake.user.borrow().len(), 1);
++    }
++
++    #[test]
++    fn a_value_for_all_users_is_left_and_named() {
++        let fake = Fake { machine: HashMap::from([(EXE.into(), "~ WIN7RTM".into())]), ..Default::default() };
++        assert_eq!(decide(&fake, EXE, None), Compat::Machine("~ WIN7RTM".into()));
++        let locked = Fake { locked: true, ..Default::default() };
++        locked.user.borrow_mut().insert(EXE.into(), "~ WIN8RTM".into());
++        assert_eq!(decide(&locked, EXE, None), Compat::Stuck("~ WIN8RTM".into()));
++        assert_eq!(decide(&Fake::default(), EXE, None), Compat::None);
++        let other_exe = Fake::default();
++        other_exe.user.borrow_mut().insert(r"C:\outro.exe".into(), "~ WIN8RTM".into());
++        assert_eq!(decide(&other_exe, EXE, None), Compat::None);
++    }
++
++    #[test]
++    fn the_tag_is_the_value_or_none() {
++        assert_eq!(Compat::None.tag(), "none");
++        assert_eq!(Compat::Relaunched("~ WIN8RTM".into()).tag(), "~ WIN8RTM");
++        assert_eq!(Compat::Machine("~ WIN7RTM HIGHDPIAWARE".into()).tag(), "~ WIN7RTM HIGHDPIAWARE");
++    }
++
++    #[test]
++    fn each_failure_is_named_by_its_step() {
++        assert_eq!(classify(K::Dns, None, "Dns Failed: resolve dns name 'app.bora.bot:443'"), Class::Dns);
++        assert_eq!(classify(K::ConnectionFailed, Some(Io::ConnectionRefused), "Connection Failed: Connect error"), Class::Refused);
++        assert_eq!(classify(K::ConnectionFailed, Some(Io::TimedOut), "Connection Failed: timed out"), Class::Timeout);
++        assert_eq!(classify(K::Io, Some(Io::WouldBlock), "Network Error"), Class::Timeout);
++        assert_eq!(
++            classify(K::Io, Some(Io::InvalidData), "Network Error: invalid peer certificate: UnknownIssuer"),
++            Class::Tls
++        );
++        assert_eq!(classify(K::ConnectionFailed, None, "received fatal alert: HandshakeFailure"), Class::Tls);
++        assert_eq!(classify(K::Io, Some(Io::ConnectionReset), "Network Error: connection reset"), Class::Reset);
++        assert_eq!(classify(K::ProxyConnect, Some(Io::ConnectionRefused), "Proxy failed to connect"), Class::Proxy);
++        assert_eq!(classify(K::ConnectionFailed, None, "Connection Failed"), Class::Connect);
++        assert_eq!(classify(K::BadStatus, None, "Bad Status"), Class::Other);
++    }
++
++    #[test]
++    fn the_title_says_when_only_the_web_view_fails() {
++        assert_eq!(title(&Class::Ok), "cover unreachable: probe=ok webview=fail");
++        assert_eq!(title(&Class::Refused), "cover unreachable: refused");
++        assert_eq!(title(&Class::Http(502)), "cover unreachable: http-502");
++    }
++
++    #[test]
++    fn a_refused_port_is_classified_from_the_real_client() {
++        // A port nothing listens on, here: the real ureq error, not a hand-made one.
++        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
++        let (class, detail) = probe(&format!("http://127.0.0.1:{port}"));
++        assert_eq!(class, Class::Refused, "{detail}");
++    }
++}
+diff --git a/apps/desktop/src-tauri/src/lib.rs b/apps/desktop/src-tauri/src/lib.rs
+index e797532..161e68c 100644
+--- a/apps/desktop/src-tauri/src/lib.rs
++++ b/apps/desktop/src-tauri/src/lib.rs
+@@ -20,6 +20,7 @@ mod cookies;
+ mod cover;
+ mod crash;
+ mod deep_link;
++mod diag;
+ mod discover;
+ mod dock;
+ mod graphics;
+@@ -775,7 +776,9 @@ async fn notch_place(app: AppHandle, width: f64, height: f64) -> Result<Option<n
+ }
+ 
+ pub fn run() {
+-    // Bora.Bot (modificado do agentes.chat): a panic leaves its line, its report and its box from here on (crash.rs).
++    // Bora.Bot (modificado do agentes.chat): Windows' compatibility mode off, the app opened again without it
++    // (diag.rs), before anything else; then a panic leaves its line, its report and its box from here on (crash.rs).
++    diag::compat_check();
+     crash::install();
+     // The opening's start (vitals.rs).
+     vitals::started();
+@@ -917,6 +920,7 @@ pub fn run() {
+             cover::cover_hold,
+             cover::cover_server,
+             cover::cover_details,
++            diag::cover_unreachable,
+             title_bar::window_button,
+             prepare::screen_access,
+             prepare::screen_request,
+diff --git a/apps/desktop/src/cover/main.ts b/apps/desktop/src/cover/main.ts
+index 8525a96..f387399 100644
+--- a/apps/desktop/src/cover/main.ts
++++ b/apps/desktop/src/cover/main.ts
+@@ -69,6 +69,9 @@ let shownAt = performance.now();
+ let opening = new AbortController();
+ /** The site couldn't be reached: the sky calms down and the agent closes its eyes. */
+ let unreachable = false;
++/** Bora.Bot: since when the server can't be reached; after 20 s the app probes it itself and reports why (diag.rs). */
++let unreachableSince: number | null = null;
++const PROBE_AFTER_MS = 20_000;
+ /** The server here wasn't up: once it answers, the page loads again. */
+ let hereWaiting = false;
+ /** Since when the cover sees the server here starting or updating. */
+@@ -244,6 +247,7 @@ function shown() {
+   opening = new AbortController();
+   shownAt = performance.now();
+   unreachable = false;
++  unreachableSince = null;
+   hereWaiting = false;
+   waitSince = null;
+   stuckSteps = 0;
+@@ -518,6 +522,9 @@ async function check() {
+   if (signal.aborted) return;
+   if (!online) {
+     unreachable = true;
++    unreachableSince ??= performance.now();
++    if (performance.now() - unreachableSince > PROBE_AFTER_MS)
++      void invoke("cover_unreachable", { online: navigator.onLine }).catch(() => {});
+     // A workspace on a private network while the network is off here: what turns it on (ADR 0265).
+     const fix = navigator.onLine && isTailnet(server) ? await readNetwork() : null;
+     if (signal.aborted) return;
+@@ -533,6 +540,7 @@ async function check() {
+     return;
+   }
+   hidePrivate();
++  unreachableSince = null;
+   if (unreachable) {
+     // Back: the site loads again; the cover stays until it painted.
+     shown();

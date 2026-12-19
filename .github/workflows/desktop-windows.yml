@@ -294,6 +294,99 @@ jobs:
           if ($env_ -match '"server_name"') { Falha "o envelope traz o hostname" }
           "ok: abre, e o crash de teste sai com 0xC0000409, grava o window.log e chega ao receptor"
 
+      # O patch 0004 (diag.rs): (c) com o modo de compatibilidade do Windows 8 no HKCU para o exe, o app tira o valor e
+      # abre de novo sem ele (o crash de teste dessa abertura diz Windows 10 e compat_layer=~ WIN8RTM); (d) com
+      # app.bora.bot apontado para 127.0.0.1 no hosts, a capa fica em "Sem acesso" e, depois de 20 s, o probe do app
+      # chega ao receptor como "cover unreachable: refused".
+      - name: Smoke do instalador (modo de compatibilidade; "Sem acesso" vira relatório)
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Falha($msg) { Write-Output "::error::$msg"; exit 1 }
+          function Parar { Get-Process agentes-*, agent-* -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3 }
+          $exe = "$env:LOCALAPPDATA\Bora.Bot\agentes-desktop.exe"
+          if (-not (Test-Path $exe)) { Falha "o app não está instalado em $exe" }
+          $layers = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'
+          function Camada { New-Item $layers -Force | Out-Null; New-ItemProperty $layers -Name $exe -Value '~ WIN8RTM' -PropertyType String -Force | Out-Null }
+          function TemCamada { $null -ne (Get-ItemProperty $layers -Name $exe -ErrorAction SilentlyContinue) }
+          $receptor = "$env:RUNNER_TEMP\receptor.py"
+          @'
+          import http.server, sys
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_POST(self):
+                  body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+                  open(sys.argv[2], 'ab').write(self.path.encode() + b'\n' + body + b'\n')
+                  self.send_response(200); self.end_headers(); self.wfile.write(b'{}')
+              def log_message(self, *a): pass
+          http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
+          '@ | Set-Content $receptor
+          $env:BORABOT_SENTRY_DSN = 'http://chave@127.0.0.1:18787/1'
+          $env:BORABOT_CRASH_SEM_CAIXA = '1'
+
+          "### (c1) modo de compatibilidade: abre, fica vivo e o valor some"
+          Camada
+          if (-not (TemCamada)) { Falha "o valor de compatibilidade não foi gravado" }
+          $p = Start-Process $exe -PassThru
+          Start-Sleep 30
+          $p.Refresh()
+          if ($p.HasExited) { Falha ("com o modo de compatibilidade o app morreu antes de 30 s: exit 0x{0:X8}" -f $p.ExitCode) }
+          if (TemCamada) { Parar; Falha "o valor de compatibilidade continua no HKCU" }
+          "vivo depois de 30 s e sem o valor no HKCU"
+          Parar
+
+          "### (c2) modo de compatibilidade + crash de teste: a abertura nova diz Windows 10 e compat_layer"
+          $recebido = "$env:RUNNER_TEMP\envelopes-compat.txt"
+          $srv = Start-Process python -ArgumentList '-I', $receptor, '18787', $recebido -PassThru
+          Start-Sleep 2
+          Camada
+          $env:BORABOT_CRASH_TESTE = '1'
+          $p = Start-Process $exe -PassThru
+          if (-not $p.WaitForExit(60000)) { Parar; Falha "o crash de teste com o modo de compatibilidade não encerrou em 60 s" }
+          Remove-Item Env:BORABOT_CRASH_TESTE
+          Stop-Process -Id $srv.Id -Force
+          $codigo = '{0:X8}' -f $p.ExitCode
+          "exit 0x$codigo"
+          if ($codigo -ne 'C0000409') { Falha "exit 0x$codigo, esperado 0xC0000409 (o código da abertura nova)" }
+          if (TemCamada) { Falha "o valor de compatibilidade continua no HKCU" }
+          if (-not (Test-Path $recebido)) { Falha "o receptor não recebeu envelope" }
+          $env_ = Get-Content $recebido -Raw
+          $os = [regex]::Match($env_, '"os":\{[^}]*\}').Value
+          "--- contexts.os: $os"
+          if ($env_ -notmatch '"compat_layer":"~ WIN8RTM"') { Falha "o envelope não traz compat_layer=~ WIN8RTM" }
+          if ($os -notmatch '"version":"10\.') { Falha "o envelope não diz Windows 10.x (a camada continuou?)" }
+          "ok: o valor saiu, a abertura nova roda como 10.x e o relatório traz compat_layer=~ WIN8RTM"
+
+          "### (d) servidor inalcançável: a capa espera 20 s e o probe do app vira relatório"
+          $hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
+          $antes = Get-Content $hosts -Raw
+          Add-Content $hosts "`r`n127.0.0.1 app.bora.bot"
+          ipconfig /flushdns | Out-Null
+          $recebido = "$env:RUNNER_TEMP\envelopes-capa.txt"
+          $srv = Start-Process python -ArgumentList '-I', $receptor, '18787', $recebido -PassThru
+          Start-Sleep 2
+          $p = Start-Process $exe -PassThru
+          $chegou = $false
+          foreach ($i in 1..30) {
+            Start-Sleep 3
+            if ((Test-Path $recebido) -and ((Get-Content $recebido -Raw) -match 'cover unreachable')) { $chegou = $true; break }
+          }
+          Parar
+          Stop-Process -Id $srv.Id -Force
+          Set-Content $hosts $antes -NoNewline
+          ipconfig /flushdns | Out-Null
+          Remove-Item Env:BORABOT_SENTRY_DSN, Env:BORABOT_CRASH_SEM_CAIXA
+          "--- window.log"; Get-Content "$env:LOCALAPPDATA\bot.bora.desktop\logs\window.log" -Tail 5
+          if (-not $chegou) { Falha "o receptor não recebeu 'cover unreachable' em 90 s" }
+          $env_ = Get-Content $recebido -Raw
+          "--- recebido"; [regex]::Matches($env_, '"(message|probe|probe_class|webview|proxy|pac|compat_layer|webview2|online)":"[^"]*"') | ForEach-Object { $_.Value }
+          if ($env_ -notmatch 'cover unreachable: refused') { Falha "esperado 'cover unreachable: refused'" }
+          if ($env_ -notmatch '"probe":"fail"') { Falha "o envelope não traz probe=fail" }
+          if ($env_ -notmatch '"compat_layer":"none"') { Falha "o envelope não traz compat_layer=none" }
+          if ($env_ -match [regex]::Escape($env:USERNAME)) { Falha "o envelope traz o nome do usuário" }
+          if ($env_ -match '"server_name"') { Falha "o envelope traz o hostname" }
+          "ok: 'Sem acesso' por 20 s vira 'cover unreachable: refused' no receptor"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bora-bot-windows-${{ matrix.arch }}
