@@ -43,7 +43,10 @@
 //   agentic.bora.bot: o logo do OpenRouter vira o sapo; o preço em US$ dos modelos só aparece a quem tem
 //   manage_credentials (o OrgProvider marca o <html> com data-bora-chaves); Configurações › IA e uso ganha o painel
 //   "Créditos e limites": saldo, usados e janelas lidos de /bora/creditos.json (o `bora`) e o link para a página de
-//   créditos do Bora.Bot (TEXTOS_CREDITOS, preencherCreditos). Cada padrão tem de
+//   créditos do Bora.Bot (TEXTOS_CREDITOS, preencherCreditos). Num workspace com créditos, ninguém vê US$ em IA e uso
+//   nem em nenhuma outra tela (creditosDaOrg, marcarCreditos e o atributo data-bora-creditos, semUsdNaResposta no
+//   createRequester; trechos uso-sem-*, governanca-sem-usd, *-sem-orcamento, *-sem-custo, semana-sem-usd e
+//   aprovacoes-sem-teto). Cada padrão tem de
 //   aparecer exatamente 1 vez nos .js do dist.
 // - Textos de idioma (TEXTOS_PACOTE, TEXTOS_CONECTAR e TEXTOS_FUNDO), só pt-BR e en: os textos do hold de cobrança
 //   `ended` dizem que o pacote do mês acabou, em vez de que a assinatura terminou; "Outro plano" vira "Avançado";
@@ -449,7 +452,87 @@ const cardCreditos = (jsx, card, cabecalho) => `document.documentElement.hasAttr
 // Quem pode ver chaves (manage_credentials, o dono e os admins): o OrgProvider liga este atributo no <html> a cada
 // workspace aberto, e o que só eles veem (o preço em US$ dos modelos) o lê. O Gestor do `bora` e os membros não o têm.
 export const ATRIBUTO_CHAVES = 'data-bora-chaves';
-const SO_QUEM_VE_CHAVES = `!document.documentElement.hasAttribute(\`data-host\`)&&!document.documentElement.hasAttribute(\`${ATRIBUTO_CHAVES}\`)`;
+// O workspace aberto tem créditos (marcarCreditos, abaixo): o que é desenhado sem passar por uma resposta da API de um
+// workspace (o preço dos modelos, o Jev, um card que chega em tempo real) o lê no render.
+export const ATRIBUTO_CREDITOS = 'data-bora-creditos';
+const COM_CREDITOS = `document.documentElement.hasAttribute(\`${ATRIBUTO_CREDITOS}\`)`;
+// O preço em US$ dos modelos: só para quem vê chaves, e nunca num workspace com créditos (tokens por modelo vezes o
+// preço dariam o gasto). Num host registrado, sempre.
+const PRECO_ESCONDIDO = `!document.documentElement.hasAttribute(\`data-host\`)&&(!document.documentElement.hasAttribute(\`${ATRIBUTO_CHAVES}\`)||${COM_CREDITOS})`;
+// Uso em créditos sem US$: num workspace com créditos Bora.Bot, ninguém (nem o dono nem os admins) vê dólar em
+// Configurações › IA e uso. Créditos = /bora/creditos.json?org= responde qualquer coisa menos 204 (o `bora` dá 204 a
+// quem não tem empresa unificada, como o workspace de chave própria, que fica como o upstream); até a resposta chegar,
+// ou com erro de rede, o US$ fica escondido. Uma leitura por workspace, guardada em globalThis: `esperar` devolve a
+// promessa (para os dados), senão o valor já sabido (para o render). Num host registrado, nunca. Vai inteira para o
+// bundle (toString).
+export function creditosDaOrg(org, esperar) {
+  if (!org || document.documentElement.hasAttribute('data-host')) return esperar ? Promise.resolve(false) : false;
+  const lidos = (globalThis.__boraCreditosDaOrg ??= {});
+  if (!lidos[org]) {
+    lidos[org] = fetch('/bora/creditos.json?org=' + encodeURIComponent(org), { credentials: 'same-origin', headers: { accept: 'application/json' } })
+      .then((resposta) => resposta.status !== 204)
+      .then(
+        (sim) => {
+          lidos['=' + org] = sim;
+          return sim;
+        },
+        () => {
+          delete lidos[org];
+          return true;
+        },
+      );
+  }
+  return esperar ? lidos[org] : lidos['=' + org] !== false;
+}
+// A cada workspace aberto (o OrgProvider), o <html> ganha ATRIBUTO_CREDITOS na hora (até saber, sem US$) e o perde se
+// o `bora` responder 204; outro workspace aberto no meio não é tocado pela resposta atrasada. `daOrg` é creditosDaOrg.
+// Vai inteira para o bundle (toString).
+export function marcarCreditos(org, daOrg) {
+  const raiz = document.documentElement;
+  globalThis.__boraOrgAberta = org;
+  raiz.toggleAttribute('data-bora-creditos', daOrg(org));
+  if (!org) return;
+  daOrg(org, true).then((sim) => {
+    if (globalThis.__boraOrgAberta === org) raiz.toggleAttribute('data-bora-creditos', sim);
+  });
+}
+// Toda resposta da API de um workspace com créditos (`/api/app/organizations/<org>/…`), no formato que o servidor manda
+// a quem não vê dinheiro: `money` falso e nenhum campo `usd`, `*Usd` ou `*UsdPer…`, em qualquer nível. O uso de uma
+// pessoa (`/usage/people/<id>`) com dinheiro vira o de "Seu uso": cada valor em % do limite dela (sem limite, do total
+// do mês), como o servidor calcula para um membro. As telas do upstream já desenham essa forma (tokens e %). Espera a
+// leitura de créditos no máximo 4 s; depois disso, sem US$. `daOrg` é creditosDaOrg. Vai inteira para o bundle.
+export function semUsdNaResposta(url, dados, daOrg) {
+  const achado = /\/api\/app\/organizations\/([^/?#]+)(\/[^?#]*)?/.exec(String(url));
+  if (!achado || !dados || typeof dados !== 'object') return dados;
+  const espera = new Promise((pronto) => setTimeout(pronto, 4000, true));
+  return Promise.race([daOrg(decodeURIComponent(achado[1]), true), espera]).then((sim) => {
+    if (!sim) return dados;
+    let resposta = dados;
+    if (/^\/usage\/people\/[^/]+$/.test(achado[2] || '') && resposta.money === true) {
+      const limite = resposta.limit || {};
+      const base = limite.limitUsd != null ? limite.limitUsd : resposta.total;
+      const pct = (valor) => (base > 0 ? Math.round((valor / base) * 1000) / 10 : 0);
+      resposta = {
+        ...resposta,
+        limit: { percent: limite.percent, state: limite.state, requested: limite.requested, reachedAt: limite.reachedAt },
+        total: pct(resposta.total),
+        days: (resposta.days || []).map((dia) => ({ ...dia, agents: Object.fromEntries(Object.entries(dia.agents || {}).map(([id, v]) => [id, pct(v)])) })),
+        agents: (resposta.agents || []).map((agente) => ({ ...agente, amount: pct(agente.amount) })),
+        recent: (resposta.recent || []).map((linha) => ({ ...linha, amount: pct(linha.amount) })),
+      };
+    }
+    const limpar = (valor) => {
+      if (Array.isArray(valor)) return valor.map(limpar);
+      if (!valor || typeof valor !== 'object') return valor;
+      const limpo = {};
+      for (const [chave, item] of Object.entries(valor)) if (chave !== 'usd' && !/Usd$|UsdPer/.test(chave)) limpo[chave] = limpar(item);
+      if ('money' in limpo) limpo.money = false;
+      return limpo;
+    };
+    return limpar(resposta);
+  });
+}
+const CREDITOS_DA_ORG = `(${creditosDaOrg})`;
 export function trechosFront(nome) {
   return [
     {
@@ -572,17 +655,17 @@ export function trechosFront(nome) {
       fonte: 'apps/web/src/components/org-context.tsx (OrgProvider)',
       arquivo: /^assets\/toast-[\w-]{8}\.js$/,
       padrao: /(\{org:([\w$]+),me:([\w$]+),children:[\w$]+\}=[\w$]+,[\w$]+=[\w$]+\(\2\.id\),[\w$]+;[\w$]+\[0\]!==\3\|\|[\w$]+\[1\]!==\2\|\|[\w$]+\[2\]!==[\w$]+\?\()([\w$]+=\{org:\2,me:\3,presence:[\w$]+\},)/g,
-      troca: (_, antes, org, _eu, valor) => `${antes}document.documentElement.toggleAttribute(\`${ATRIBUTO_CHAVES}\`,${org}?.permissions?.includes(\`manage_credentials\`)===!0),${valor}`,
+      troca: (_, antes, org, _eu, valor) => `${antes}document.documentElement.toggleAttribute(\`${ATRIBUTO_CHAVES}\`,${org}?.permissions?.includes(\`manage_credentials\`)===!0),(${marcarCreditos})(${org}?.id,${CREDITOS_DA_ORG}),${valor}`,
     },
     {
       // "US$ x / US$ y por milhão de tokens" na descrição de cada modelo (Novo agente, Quem pensa, Automático, mão
-      // direita), desde a v0.1.31 também a estimada (`modelDesc.estimated`): sem manage_credentials, a descrição fica
-      // vazia. Claude ("Equilibrado"…) e "Grátis" ficam.
+      // direita), desde a v0.1.31 também a estimada (`modelDesc.estimated`): sem manage_credentials, ou num workspace
+      // com créditos, a descrição fica vazia. Claude ("Equilibrado"…) e "Grátis" ficam.
       id: 'preco-modelo',
       fonte: 'packages/client/src/lib/brain-picker.ts (modelDescription)',
       arquivo: /^assets\/ProfileCard-[\w-]{8}\.js$/,
       padrao: /(let [\w$]+=[\w$]+=>new Intl\.NumberFormat\([\w$]+,\{maximumFractionDigits:2\}\)\.format\([\w$]+\);)(return [\w$]+\([\w$]+\.estimated\?`newAgent\.modelDesc\.estimated`:`newAgent\.modelDesc\.other`)/g,
-      troca: (_, formato, retorno) => `${formato}if(${SO_QUEM_VE_CHAVES})return\`\`;${retorno}`,
+      troca: (_, formato, retorno) => `${formato}if(${PRECO_ESCONDIDO})return\`\`;${retorno}`,
     },
     {
       // Configurações › IA e uso: o card "Créditos e limites" antes da "API do workspace", para todos os papéis. O
@@ -592,6 +675,118 @@ export function trechosFront(nome) {
       arquivo: /^assets\/SettingsPage-[\w-]{8}\.js$/,
       padrao: /([\w$]+)=([\w$]+)&&\(0,([\w$]+)\.jsx\)\(([\w$]+),\{\}\)(,[\w$]+\[\d+\]=\2,[\w$]+\[\d+\]=\1\);let [\w$]+;[^?]*\?\([\w$]+=[\w$]+&&\(0,\3\.jsxs\)\(([\w$]+),\{"aria-labelledby":`sec-usage`,children:\[\(0,\3\.jsx\)\(([\w$]+),\{id:`sec-usage`)/g,
       troca: (achado, valor, usaApi, jsx, api, _resto, card, cabecalho) => achado.replace(`${valor}=${usaApi}&&(0,${jsx}.jsx)(${api},{})`, () => `${valor}=[${cardCreditos(jsx, card, cabecalho)},${usaApi}&&(0,${jsx}.jsx)(${api},{},\`api\`)]`),
+    },
+    {
+      // Uso em créditos sem US$: "Gastos da API por tipo" e "Orçamento padrão" (só em US$, para quem tem view_usage) saem
+      // num workspace com créditos. Fora do memo do React: a cada render lê o que já se sabe da org.
+      id: 'uso-sem-gastos',
+      fonte: 'apps/web/src/pages/SettingsPage.tsx (UsageSection: allowed = can(org, "view_usage") && usesApi)',
+      arquivo: /^assets\/SettingsPage-[\w-]{8}\.js$/,
+      padrao: /(\(([\w$]+)=[\w$]+\(([\w$]+),`view_usage`\)&&[\w$]+,(?:[\w$]+\[\d+\]=[\w$]+,)*[\w$]+\[\d+\]=\2\):\2=[\w$]+\[\d+\];let [\w$]+=\2)(?=,)/g,
+      troca: (_, antes, _permitido, org) => `${antes}&&!${CREDITOS_DA_ORG}(${org}.id)`,
+    },
+    {
+      // As abas do Uso: num workspace com créditos, quem tem view_usage fica como o membro, com "Seu uso" (em % do
+      // limite dele) no lugar de Pessoas (gasto e limites de cada pessoa em US$).
+      id: 'uso-sem-pessoas',
+      fonte: 'apps/web/src/components/PeopleUsage.tsx (UsageTabs: money = can(org, "view_usage"))',
+      arquivo: /^assets\/PeopleUsage-[\w-]{8}\.js$/,
+      padrao: /(\(([\w$]+)=[\w$]+\(([\w$]+),`view_usage`\),[\w$]+\[\d+\]=\3,[\w$]+\[\d+\]=\2\);let [\w$]+=\2)(?=,)/g,
+      troca: (_, antes, _calculado, org) => `${antes}&&!${CREDITOS_DA_ORG}(${org}.id)`,
+    },
+    {
+      // Toda resposta da API de um workspace com créditos chega sem US$ (semUsdNaResposta): o Uso, a "API do
+      // workspace", a página de cada agente (gasto, orçamento, Uso), o "Seu uso", as notificações de limite, a pausa
+      // por orçamento e o que mais o servidor manda em dinheiro a quem tem view_usage. Na URL da requisição (`s`), não
+      // no caminho, que o `try` sombreia.
+      id: 'uso-sem-usd',
+      fonte: 'packages/client/src/api/http.ts (createRequester: return await parseResponse(res))',
+      arquivo: /^assets\/notices-[\w-]{8}\.js$/,
+      padrao: /(try\{let [\w$]+=[\w$]+\.onUploadProgress,[\s\S]{0,120}?return )(await [\w$]+\([\w$]+&&[\w$]+\?await [\w$]+\([\w$]+,([\w$]+),\{headers:[\s\S]{0,200}?\},[\w$]+\):await [\w$]+\.fetch\(\3,\{method:[\s\S]{0,300}?\.\.\.[\w$]+\.keepalive\?\{keepalive:!0\}:\{\}\}\)\))(\}catch\()/g,
+      troca: (_, antes, chamada, url, depois) => `${antes}await (${semUsdNaResposta})(${url},${chamada},${CREDITOS_DA_ORG})${depois}`,
+    },
+    {
+      // Equipe › Governança e uso: quem tem view_usage vê o "Seu uso" do membro, não o uso de cada pessoa em US$.
+      id: 'governanca-sem-usd',
+      fonte: 'apps/web/src/components/team/TeamUsage.tsx (can(org, "view_usage") ? <PeopleTab /> : <MyUsage />)',
+      arquivo: /^assets\/org\._orgId\.team-[\w-]{8}\.js$/,
+      padrao: /([\w$]+)\(([\w$]+),`view_usage`\)(\?\(0,([\w$]+)\.jsx\)\([\w$]+,\{\}\):\(0,\4\.jsx\)\([\w$]+,\{\}\))/g,
+      troca: (_, can, org, resto) => `${can}(${org},\`view_usage\`)&&!${CREDITOS_DA_ORG}(${org}.id)${resto}`,
+    },
+    {
+      // Página do agente › Configurações: o limite do mês (em US$) não é editável num workspace com créditos. O campo
+      // some como para quem não é admin; o gasto fica em % (a resposta chega sem US$).
+      id: 'agente-sem-orcamento',
+      fonte: 'apps/web/src/pages/AgentPage.tsx (draft: budget = admin && detail ? monthlyBudgetUsd : undefined)',
+      arquivo: /^assets\/AgentPage-[\w-]{8}\.js$/,
+      padrao: /(budget:[\w$]+&&([\w$]+))(\?\2\.monthlyBudgetUsd\?\?null:void 0)/g,
+      troca: (_, antes, _detalhe, depois) => `${antes}&&!${COM_CREDITOS}${depois}`,
+    },
+    {
+      // Página do agente › Desempenho: a medida "custo" (US$ por resposta) sai num workspace com créditos.
+      id: 'desempenho-sem-custo',
+      fonte: 'apps/web/src/pages/agent/Performance.tsx (QUALITY_MEASURES.filter)',
+      arquivo: /^assets\/AgentPage-[\w-]{8}\.js$/,
+      padrao: /(\(([\w$]+)=[\w$]+=>![\w$]+\|\|[\w$]+\.now\[[\w$]+\]!=null\|\|[\w$]+\.usual\[[\w$]+\]!=null,[\w$]+\[\d+\]=[\w$]+,[\w$]+\[\d+\]=\2\);let [\w$]+=[\w$]+\.filter\()\2\)/g,
+      troca: (_, antes, mostra) => `${antes}e=>${mostra}(e)&&(e!==\`cost\`||!${COM_CREDITOS}))`,
+    },
+    {
+      // Novo agente: a seção "Orçamento" (título e o campo em US$) sai num workspace com créditos; o agente nasce com o
+      // limite padrão do workspace.
+      id: 'novo-agente-sem-orcamento',
+      fonte: 'apps/web/src/pages/NewAgentPage.tsx (newag__sect "budgetTitle" e o card do BudgetField)',
+      arquivo: /^assets\/org\._orgId\.agents\.new-[\w-]{8}\.js$/,
+      padrao: /(\(0,([\w$]+)\.jsx\)\(`div`,\{className:`newag__sect`,children:\(0,\2\.jsxs\)\(`div`,\{className:`ac-hintline`,children:\[\(0,\2\.jsxs\)\(`h2`,\{children:\[\(0,\2\.jsx\)\([\w$]+,\{name:`wallet`\}\),[\w$]+\(`newAgent\.budgetTitle`\)[\s\S]{0,500}?)(\(0,\2\.jsx\)\([\w$]+,\{as:`div`,className:`newag__card`,children:[\w$]+\?\(0,\2\.jsxs\)\(\2\.Fragment,\{children:\[\(0,\2\.jsx\)\([\w$]+,\{id:`ag-budget`)/g,
+      troca: (_, secao, _jsx, cartao) => `${COM_CREDITOS}?null:${secao}${COM_CREDITOS}?null:${cartao}`,
+    },
+    {
+      // Mão direita › Configurações: o limite do mês dela em US$ sai num workspace com créditos.
+      id: 'braco-direito-sem-orcamento',
+      fonte: 'apps/web/src/components/RightHandSettings.tsx (usesApi && <SettingRow id="rh-budget">)',
+      arquivo: /^assets\/RightHandSettings-[\w-]{8}\.js$/,
+      padrao: /([\w$]+&&)(\(0,[\w$]+\.jsx\)\([\w$]+,\{id:`rh-budget`,title:)/g,
+      troca: (_, antes, linha) => `${antes}!${COM_CREDITOS}&&${linha}`,
+    },
+    {
+      // Aprovações da mão direita: o teto em US$ do que ela aprova sozinha sai num workspace com créditos.
+      id: 'aprovacoes-sem-teto',
+      fonte: 'apps/web/src/components/ApprovalCover.tsx (SettingRow id="rh-budget" className="rh-money")',
+      arquivo: /^assets\/ApprovalCover-[\w-]{8}\.js$/,
+      padrao: /(\(0,[\w$]+\.jsxs\)\([\w$]+,\{id:`rh-budget`,className:`rh-money`,)/g,
+      troca: (_, linha) => `${COM_CREDITOS}?null:${linha}`,
+    },
+    {
+      // Jev: a linha "N decisões este mês · US$ x" sai num workspace com créditos.
+      id: 'jev-sem-custo',
+      fonte: 'apps/web/src/components/ai/Jev.tsx (facts: jev.month com formatUsd(month.costUsd))',
+      arquivo: /^assets\/Jev-[\w-]{8}\.js$/,
+      padrao: /([\w$]+\.month\.decisions>0&&)([\w$]+\(`jev\.month`)/g,
+      troca: (_, antes, linha) => `${antes}!${COM_CREDITOS}&&${linha}`,
+    },
+    {
+      // Rotinas: o custo de cada rotina (US$) sai num workspace com créditos; execuções e tokens ficam.
+      id: 'rotinas-sem-custo',
+      fonte: 'apps/web/src/pages/RoutinesPage.tsx (usageParts(r.usage, can(org, "view_usage")))',
+      arquivo: /^assets\/RoutinesPage-[\w-]{8}\.js$/,
+      padrao: /([\w$]+\([\w$]+\.usage,)([\w$]+\([\w$]+,`view_usage`\))\)/g,
+      troca: (_, antes, pode) => `${antes}${pode}&&!${COM_CREDITOS})`,
+    },
+    {
+      // O card semanal do Lodi (chega também em tempo real, fora da API): as linhas de orçamento (de US$ x para US$ y) e a
+      // de custo por resposta saem num workspace com créditos.
+      id: 'semana-sem-usd',
+      fonte: 'packages/client/src/lib/team-week.ts (knownRows)',
+      arquivo: /^assets\/queries-[\w-]{8}\.js$/,
+      padrao: /(\.filter\(([\w$]+)=>[\w$]+\.includes\(\2\?\.kind\)&&\(\2\?\.kind!==`quality`\|\|[\w$]+\.includes\(\2\.measure\)\))\)/g,
+      troca: (_, antes, linha) => `${antes}&&!(${COM_CREDITOS}&&(${linha}?.kind===\`budget\`||${linha}?.measure===\`cost\`)))`,
+    },
+    {
+      // A pausa por orçamento numa conversa ("parou em 80%, US$ 8,00"): sem o valor num workspace com créditos.
+      id: 'pausa-sem-custo',
+      fonte: 'apps/web/src/components/StretchCard.tsx (cost: reason spend && can(org, "view_usage"))',
+      arquivo: /^assets\/TalkAsks-[\w-]{8}\.js$/,
+      padrao: /(\.reason===`spend`&&[\w$]+\([\w$]+,`view_usage`\))/g,
+      troca: (_, antes) => `${antes}&&!${COM_CREDITOS}`,
     },
     {
       // Barra lateral do workspace: o bloco de créditos (saldo e janela de 5 h) entra nos filhos do Fragment da lateral,

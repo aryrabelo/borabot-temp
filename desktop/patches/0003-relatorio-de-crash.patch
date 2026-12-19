@@ -1,0 +1,380 @@
+diff --git a/apps/desktop/src-tauri/Cargo.toml b/apps/desktop/src-tauri/Cargo.toml
+index dd5cd35..4a3ca01 100644
+--- a/apps/desktop/src-tauri/Cargo.toml
++++ b/apps/desktop/src-tauri/Cargo.toml
+@@ -42,6 +42,8 @@ base64 = "0.22"
+ getrandom = { version = "0.3", features = ["std"] }
+ # Every server's workspaces with its own session (workspaces.rs, ADR 0154): a small blocking client, rustls.
+ ureq = { version = "2", default-features = false, features = ["tls"] }
++# Bora.Bot (modificado do agentes.chat): a panic's report (crash.rs), sent over the ureq above. No transport of its own.
++sentry = { version = "0.49", default-features = false, features = ["backtrace", "contexts", "panic"] }
+ 
+ [target.'cfg(unix)'.dependencies]
+ # SIGTERM for the server here's graceful stop.
+diff --git a/apps/desktop/src-tauri/src/crash.rs b/apps/desktop/src-tauri/src/crash.rs
+new file mode 100644
+index 0000000..de87c73
+--- /dev/null
++++ b/apps/desktop/src-tauri/src/crash.rs
+@@ -0,0 +1,307 @@
++//! Bora.Bot (modificado do agentes.chat): what is left of a panic. The release build aborts on one (`panic = "abort"`;
++//! on Windows that is exception 0xc0000409 and no window at all), so the hook is the first thing `run` does, before
++//! any plugin: the `panic on thread …` line in `window.log` (health.rs), a report to Sentry when the build or the
++//! environment has a DSN, and on Windows a box saying the app stopped because of an error.
++//!
++//! The DSN: `BORABOT_SENTRY_DSN` at build time, the environment variable of the same name over it (tests). No DSN, no
++//! report and nothing on the network. The report carries the panic's message, file and line, thread, the stack, the
++//! app's version and the system's (os, device model and architecture); no hostname, no user, and the person's home
++//! folder written `~`. `BORABOT_CRASH_SEM_CAIXA=1` leaves the box out (CI); `BORABOT_CRASH_TESTE=1` panics right after
++//! the hook, to prove the whole path.
++
++use std::path::PathBuf;
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::Arc;
++use std::time::Duration;
++
++use crate::health;
++
++const DSN_VAR: &str = "BORABOT_SENTRY_DSN";
++const TEST_VAR: &str = "BORABOT_CRASH_TESTE";
++const NO_BOX_VAR: &str = "BORABOT_CRASH_SEM_CAIXA";
++/// The app's identifier: Tauri's `app_log_dir` is named after it.
++const IDENTIFIER: &str = "chat.agentes.desktop";
++/// How long the report may take before the abort.
++const SEND_DEADLINE: Duration = Duration::from_secs(2);
++
++/// The last report reached the server (a 2xx).
++static SENT: AtomicBool = AtomicBool::new(false);
++
++/// The app's version, the one Tauri reads (`tauri.conf.json`), without an `AppHandle`.
++fn version() -> String {
++    serde_json::from_str::<serde_json::Value>(include_str!("../tauri.conf.json"))
++        .ok()
++        .and_then(|conf| conf.get("version")?.as_str().map(str::to_string))
++        .unwrap_or_default()
++}
++
++/// Tauri's `app_log_dir`, without an `AppHandle`: where health.rs writes `window.log`.
++fn log_dir() -> Option<PathBuf> {
++    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
++    if cfg!(target_os = "macos") {
++        Some(var("HOME")?.join("Library/Logs").join(IDENTIFIER))
++    } else if cfg!(target_os = "windows") {
++        Some(var("LOCALAPPDATA")?.join(IDENTIFIER).join("logs"))
++    } else {
++        let data = var("XDG_DATA_HOME").or_else(|| Some(var("HOME")?.join(".local/share")))?;
++        Some(data.join(IDENTIFIER).join("logs"))
++    }
++}
++
++fn dsn() -> Option<String> {
++    std::env::var(DSN_VAR)
++        .ok()
++        .or_else(|| option_env!("BORABOT_SENTRY_DSN").map(str::to_string))
++        .map(|dsn| dsn.trim().to_string())
++        .filter(|dsn| !dsn.is_empty())
++}
++
++/// The report over the app's own HTTP client (ureq, rustls), synchronous: the hook knows whether it arrived.
++struct Transport {
++    url: String,
++    auth: String,
++}
++
++impl sentry::Transport for Transport {
++    fn send_envelope(&self, envelope: sentry::Envelope) {
++        let mut body = Vec::new();
++        if envelope.to_writer(&mut body).is_err() {
++            return;
++        }
++        let sent = ureq::post(&self.url)
++            .timeout(SEND_DEADLINE)
++            .set("X-Sentry-Auth", &self.auth)
++            .set("Content-Type", "application/x-sentry-envelope")
++            .send_bytes(&body)
++            .is_ok();
++        SENT.store(sent, Ordering::SeqCst);
++    }
++}
++
++/// The hook, then Sentry when there is a DSN, then the test panic when asked. The first line of `run`.
++pub fn install() {
++    let dir = log_dir();
++    let version = version();
++    let reporting = dsn().is_some_and(|dsn| start_sentry(&dsn, &version));
++    let panics = sentry::integrations::panic::PanicIntegration::new();
++    std::panic::set_hook(Box::new(move |info| {
++        let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
++        if let Some(dir) = &dir {
++            health::write_line(dir, &version, &format!("panic on thread {thread}: {info}"));
++        }
++        let message = sentry::integrations::panic::message_from_panic_info(info).to_string();
++        let mut code = None;
++        if reporting {
++            let mut event = panics.event_from_panic_info(info);
++            event.extra.insert("thread".into(), thread.clone().into());
++            if let Some(at) = info.location() {
++                event.extra.insert("location".into(), format!("{}:{}", at.file(), at.line()).into());
++            }
++            SENT.store(false, Ordering::SeqCst);
++            let id = sentry::capture_event(event);
++            if let Some(client) = sentry::Hub::current().client() {
++                client.flush(Some(SEND_DEADLINE));
++            }
++            if SENT.load(Ordering::SeqCst) {
++                code = Some(id.simple().to_string()[..8].to_string());
++            }
++        }
++        if std::env::var_os(NO_BOX_VAR).is_none() {
++            show_box(&box_text(&message, code.as_deref(), dir.as_ref()));
++        }
++    }));
++    if std::env::var_os(TEST_VAR).is_some_and(|v| v == "1") {
++        panic!("{TEST_VAR}: panic de teste do relatório de crash");
++    }
++}
++
++fn start_sentry(dsn: &str, version: &str) -> bool {
++    let Ok(parsed) = dsn.parse::<sentry::types::Dsn>() else {
++        return false;
++    };
++    let transport: Arc<dyn sentry::Transport> = Arc::new(Transport {
++        url: parsed.envelope_api_url().to_string(),
++        auth: parsed.to_auth(Some(&format!("bora-bot-desktop/{version}"))).to_string(),
++    });
++    let options = sentry::ClientOptions::new()
++        .dsn(dsn)
++        .release(format!("bora-bot-desktop@{version}"))
++        .environment("production")
++        .send_default_pii(false)
++        .default_integrations(false)
++        .add_integration(sentry::integrations::contexts::ContextIntegration::new())
++        .transport(move |_: &sentry::ClientOptions| transport.clone())
++        .before_send(|event| Some(scrub(event)));
++    // Kept for the life of the process: dropping it would end the client.
++    std::mem::forget(sentry::init(options));
++    true
++}
++
++/// The person's home folder as `~` (`C:\Users\<name>`, `/Users/<name>`, `/home/<name>`).
++fn without_home(text: &str) -> String {
++    let mut out = String::with_capacity(text.len());
++    let mut rest = text;
++    // Only where a path can start: not in the middle of one ("src/users/x").
++    let mut after_path = false;
++    while !rest.is_empty() {
++        if let Some(skip) = (!after_path).then(|| home_prefix(rest)).flatten() {
++            out.push('~');
++            rest = &rest[skip..];
++            after_path = true;
++        } else {
++            let ch = rest.chars().next().unwrap_or_default();
++            out.push(ch);
++            rest = &rest[ch.len_utf8()..];
++            after_path = ch.is_alphanumeric() || matches!(ch, '.' | '_' | '-' | '/' | '\\' | '~');
++        }
++    }
++    out
++}
++
++/// The length of a home folder at the start of `text`, if one is there.
++fn home_prefix(text: &str) -> Option<usize> {
++    let bytes = text.as_bytes();
++    let (start, sep) = if bytes.len() > 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'\\' | b'/') {
++        (3, bytes[2])
++    } else if bytes.first() == Some(&b'/') {
++        (1, b'/')
++    } else {
++        return None;
++    };
++    let base = ["users", "home"].into_iter().find(|base| {
++        text.get(start..start + base.len()).is_some_and(|word| word.eq_ignore_ascii_case(base))
++            && bytes.get(start + base.len()) == Some(&sep)
++    })?;
++    let name = start + base.len() + 1;
++    // A name may have spaces ("Ary Dionor"): it ends at the next separator, quote, colon or line.
++    let end = text[name..].find(['\\', '/', '\'', '"', ':', '\n']).map_or(text.len(), |n| name + n);
++    (end > name).then_some(end)
++}
++
++fn scrub_frames(stack: &mut Option<sentry::protocol::Stacktrace>) {
++    for frame in stack.iter_mut().flat_map(|stack| stack.frames.iter_mut()) {
++        for path in [&mut frame.abs_path, &mut frame.filename] {
++            if let Some(p) = path {
++                *p = without_home(p);
++            }
++        }
++    }
++}
++
++/// No hostname, no user, and the home folder as `~` in the message, the exceptions, the stacks and the breadcrumbs.
++fn scrub(mut event: sentry::protocol::Event<'static>) -> sentry::protocol::Event<'static> {
++    event.server_name = None;
++    event.user = None;
++    if let Some(m) = &mut event.message {
++        *m = without_home(m);
++    }
++    if let Some(entry) = &mut event.logentry {
++        entry.message = without_home(&entry.message);
++    }
++    for exception in event.exception.values.iter_mut() {
++        if let Some(v) = &mut exception.value {
++            *v = without_home(v);
++        }
++        scrub_frames(&mut exception.stacktrace);
++    }
++    for thread in event.threads.values.iter_mut() {
++        scrub_frames(&mut thread.stacktrace);
++    }
++    scrub_frames(&mut event.stacktrace);
++    for crumb in event.breadcrumbs.values.iter_mut() {
++        if let Some(m) = &mut crumb.message {
++            *m = without_home(m);
++        }
++    }
++    for value in event.extra.values_mut() {
++        if let Some(s) = value.as_str() {
++            *value = without_home(s).into();
++        }
++    }
++    event
++}
++
++/// The box: the cause, and the report's code or where the log is.
++fn box_text(message: &str, code: Option<&str>, log: Option<&PathBuf>) -> String {
++    let cause: String = message.lines().next().unwrap_or_default().chars().take(200).collect();
++    let tail = match code {
++        Some(code) => format!("Já enviamos o relatório (código {code})."),
++        None => match log {
++            Some(dir) => format!("Não foi possível enviar o relatório. O registro está em {}", dir.join(health::FILE).display()),
++            None => "Não foi possível enviar o relatório.".to_string(),
++        },
++    };
++    format!("O Bora.Bot parou por causa de um erro.\n\n{cause}\n\n{tail}")
++}
++
++#[cfg(target_os = "windows")]
++fn show_box(text: &str) {
++    use windows::core::PCWSTR;
++    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TOPMOST};
++    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
++    let (text, title) = (wide(text), wide("Bora.Bot"));
++    unsafe {
++        MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
++    }
++}
++
++#[cfg(not(target_os = "windows"))]
++fn show_box(_: &str) {}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use sentry::protocol::{Breadcrumb, Event, Exception, Frame, Stacktrace};
++
++    #[test]
++    fn the_home_folder_becomes_a_tilde() {
++        assert_eq!(without_home(r"C:\Users\Ary Dionor\AppData\Local\x.exe"), r"~\AppData\Local\x.exe");
++        assert_eq!(without_home(r"at C:\Users\maria\AppData\x.rs:3"), r"at ~\AppData\x.rs:3");
++        assert_eq!(without_home(r"d:/users/joao/src"), "~/src");
++        assert_eq!(without_home("/Users/ary/Library/Logs/x"), "~/Library/Logs/x");
++        assert_eq!(without_home("open '/home/bia/.config/a' failed"), "open '~/.config/a' failed");
++        assert_eq!(without_home("/Users/"), "/Users/");
++        assert_eq!(without_home("src/users/main.rs and C:\\Program Files"), "src/users/main.rs and C:\\Program Files");
++    }
++
++    #[test]
++    fn a_report_leaves_no_home_host_or_user() {
++        let stack = || {
++            Some(Stacktrace {
++                frames: vec![Frame {
++                    abs_path: Some(r"C:\Users\maria\src\lib.rs".into()),
++                    filename: Some("/home/maria/src/lib.rs".into()),
++                    ..Default::default()
++                }],
++                ..Default::default()
++            })
++        };
++        let mut event = Event {
++            server_name: Some("PC-DA-MARIA".into()),
++            message: Some("panicked at /Users/maria/x.rs".into()),
++            ..Default::default()
++        };
++        event.exception.values.push(Exception {
++            value: Some(r"no file C:\Users\maria\a.txt".into()),
++            stacktrace: stack(),
++            ..Default::default()
++        });
++        event.stacktrace = stack();
++        event.breadcrumbs.values.push(Breadcrumb { message: Some("read /Users/maria/b".into()), ..Default::default() });
++        event.extra.insert("location".into(), "/Users/maria/src/lib.rs:9".into());
++        let event = scrub(event);
++        let text = serde_json::to_string(&event).unwrap();
++        assert!(!text.contains("maria") && !text.contains("PC-DA-MARIA"), "{text}");
++        assert_eq!(event.message.as_deref(), Some("panicked at ~/x.rs"));
++        assert_eq!(event.stacktrace.unwrap().frames[0].abs_path.as_deref(), Some(r"~\src\lib.rs"));
++    }
++
++    #[test]
++    fn the_box_says_the_code_or_where_the_log_is() {
++        let dir = PathBuf::from("logs");
++        let sent = box_text("boom\nsecond line", Some("1a2b3c4d"), Some(&dir));
++        assert_eq!(sent, "O Bora.Bot parou por causa de um erro.\n\nboom\n\nJá enviamos o relatório (código 1a2b3c4d).");
++        let not_sent = box_text("boom", None, Some(&dir));
++        assert!(not_sent.ends_with(&format!("Não foi possível enviar o relatório. O registro está em {}", dir.join("window.log").display())));
++    }
++}
+diff --git a/apps/desktop/src-tauri/src/health.rs b/apps/desktop/src-tauri/src/health.rs
+index 6921438..e7389d3 100644
+--- a/apps/desktop/src-tauri/src/health.rs
++++ b/apps/desktop/src-tauri/src/health.rs
+@@ -53,7 +53,7 @@ pub fn note(app: &AppHandle, what: &str) {
+     }
+ }
+ 
+-fn write_line(dir: &Path, version: &str, what: &str) {
++pub(crate) fn write_line(dir: &Path, version: &str, what: &str) {
+     let _ = std::fs::create_dir_all(dir);
+     let path = dir.join(FILE);
+     if std::fs::metadata(&path).is_ok_and(|m| m.len() > MAX_BYTES) {
+@@ -91,17 +91,9 @@ where
+     }
+ }
+ 
+-/// Panics are logged, and the main thread is watched from here on.
++/// The main thread is watched from here on. Bora.Bot (modificado do agentes.chat): the panic line is crash.rs's,
++/// written from the first line of `run`.
+ pub fn start(app: &AppHandle) {
+-    if let Ok(dir) = app.path().app_log_dir() {
+-        let version = app.package_info().version.to_string();
+-        let before = std::panic::take_hook();
+-        std::panic::set_hook(Box::new(move |info| {
+-            let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+-            write_line(&dir, &version, &format!("panic on thread {thread}: {info}"));
+-            before(info);
+-        }));
+-    }
+     let app = app.clone();
+     std::thread::spawn(move || watch(&app));
+ }
+diff --git a/apps/desktop/src-tauri/src/lib.rs b/apps/desktop/src-tauri/src/lib.rs
+index d895231..e797532 100644
+--- a/apps/desktop/src-tauri/src/lib.rs
++++ b/apps/desktop/src-tauri/src/lib.rs
+@@ -18,6 +18,7 @@ mod call_float;
+ mod cache;
+ mod cookies;
+ mod cover;
++mod crash;
+ mod deep_link;
+ mod discover;
+ mod dock;
+@@ -774,6 +775,8 @@ async fn notch_place(app: AppHandle, width: f64, height: f64) -> Result<Option<n
+ }
+ 
+ pub fn run() {
++    // Bora.Bot (modificado do agentes.chat): a panic leaves its line, its report and its box from here on (crash.rs).
++    crash::install();
+     // The opening's start (vitals.rs).
+     vitals::started();
+     // Before any thread starts: WebKitGTK reads how to draw once.

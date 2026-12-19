@@ -26,7 +26,8 @@ export const ESPERADO = [
   ['PROBLEM_REPORT_URL', 'off', 'o "Enviar relatório" para telemetry.agentes.chat; o botão só copia'],
   ['FEEDBACK_RELAY', 'false', 'o formulário de feedback para app.agentes.chat (FEEDBACK_URL)'],
   ['FEEDBACK_INBOX', 'false', 'a rota /api/feedback/inbox (só existe no Cloud deles)'],
-  ['PUSH_SENDER', 'off', 'o push do app de celular pelo relay app.agentes.chat (PUSH_RELAY_URL)'],
+  // direct (2026-12-18): o iPhone recebe direto da Apple com a chave APNs do time; o relay só entra com relay ou auto.
+  ['PUSH_SENDER', 'direct', 'o push do app de celular pelo relay app.agentes.chat (PUSH_RELAY_URL)'],
   // Sem ALLOW_SIGNUP=true o default liga o endpoint de modelo na rede do servidor (allowsPrivateEndpoints, v0.1.20).
   ['MODEL_ENDPOINTS_PRIVATE', 'false', 'o endpoint de modelo próprio de um workspace na rede do servidor e por http'],
 ];

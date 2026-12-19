@@ -2,12 +2,13 @@
 # Sobe o instalador do Windows para o R2 (bucket borabot-desktop-releases, prefixo win/; molde: desktop/publicar-mac-r2.sh):
 #   https://dl.bora.bot/win/Bora.Bot-setup.exe          (sempre a última, max-age 300)
 #   https://dl.bora.bot/win/Bora.Bot-<versão>-setup.exe (fixo, imutável)
-#   desktop/publicar-win-r2.sh <versão> <pasta do artefato bora-bot-windows-x64: Bora.Bot_<versão>_x64-setup.exe e .sha256>
+#   desktop/publicar-win-r2.sh <versão> <pasta do artefato bora-bot-windows-x64: agentes_<versão>_x64-setup.exe e .sha256>
+# O nome no R2 é o da marca; o agentes_* é o que o servidor lê na release (desktop/release-rascunho-win.sh).
 # Nunca consulta a URL pública antes do envio: a borda guarda 404 por 4 h por URL.
 set -euo pipefail
 V=${1:?versão, ex.: 0.3.0}
 S=${2:?pasta do artefato bora-bot-windows-x64}
-EXE="$S/Bora.Bot_${V}_x64-setup.exe"
+EXE="$S/agentes_${V}_x64-setup.exe"
 [ -s "$EXE" ] || { echo "ABORTA: falta $EXE"; exit 1; }
 [ "$(shasum -a 256 "$EXE" | cut -d' ' -f1)" = "$(cut -d' ' -f1 < "$EXE.sha256")" ] || { echo "ABORTA: o .exe não bate com o .sha256"; exit 1; }
 CONTA=$(sed -n 's/^cloudflare_account_id *= *"\([0-9a-f]\{32\}\)".*/\1/p' "$HOME/Sites/personal-team/agentic-platform/infra/terraform.tfvars")

@@ -3,10 +3,12 @@ name: Desktop Windows
 # O app "Bora.Bot" para Windows (desktop/README.md, seção Windows): build de teste, só à mão, nunca por PR. Um job
 # Linux monta a árvore com a marca (desktop/aplicar.sh, a partir da tag do agentes-chat/agentes-chat) e a passa como
 # artefato aos jobs Windows, que fazem os sidecars como o job `windows` do .github/workflows/desktop.yml do upstream e o
-# instalador NSIS. As mesmas decisões do app de Mac: servidor fixo, só o esquema borabot, updater desligado, sem
-# servidor local empacotado (sem o tauri.native.conf.json), relatório de problema desligado, ícones do sapo. Sem
-# certificado: o instalador sai sem assinatura (o SmartScreen avisa). Saída: o artefato do run
-# bora-bot-windows-<arch>, com Bora.Bot_<versão>_<arch>-setup.exe e o .sha256; nada vai para release.
+# instalador NSIS. As mesmas decisões do app de Mac: servidor fixo, só o esquema borabot, updater no app.bora.bot com
+# a chave do app (secret TAURI_SIGNING_PRIVATE_KEY, a mesma do Mac, id 9700a6a341d5caae), sem servidor local
+# empacotado (sem o tauri.native.conf.json), relatório de problema desligado, ícones do sapo. Sem certificado: o
+# instalador sai sem assinatura do Windows (o SmartScreen avisa). Saída: o artefato do run bora-bot-windows-<arch>, com
+# os nomes que o servidor lê na release (apps/server/src/routes/desktop.ts, desktopAssets): agentes_<versão>_<arch>-setup.exe
+# (download e updater, o mesmo arquivo), o .sha256 e o .sig. A release é outro passo (desktop/release-rascunho-win.sh).
 on:
   workflow_dispatch:
     inputs:
@@ -159,22 +161,36 @@ jobs:
           "$BIN_DIR/agent-desktop-${{ matrix.triple }}.exe" --version
 
       # Sem o tauri.native.conf.json: o app não leva o servidor local. O tauri.windows.conf.json do upstream (NSIS, o
-      # installer.nsi, as figuras do aplicar.sh) entra sozinho no Windows. Sem chave do updater: o aplicar.sh liga os
-      # artefatos de update para o Mac (.app.tar.gz + .sig), e aqui o --config (JSON Merge Patch) os desliga, senão o
-      # Tauri pede a TAURI_SIGNING_PRIVATE_KEY para assinar o instalador. O target em cache pode trazer o instalador de
-      # outra versão: só o deste build fica.
+      # installer.nsi, as figuras do aplicar.sh) entra sozinho no Windows. O aplicar.sh liga os artefatos do updater: o
+      # Tauri assina o instalador com a chave do app (o .sig ao lado), que só este passo recebe. O target em cache pode
+      # trazer o instalador de outra versão: só o deste build fica.
+      # A DSN do relatório de crash (crash.rs, patch 0003) entra no executável aqui: secret vazio = app sem Sentry.
       - name: Construir o instalador (NSIS)
         working-directory: arvore/apps/desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          BORABOT_SENTRY_DSN: ${{ secrets.BORABOT_SENTRY_DSN }}
         run: |
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "::error::falta o secret TAURI_SIGNING_PRIVATE_KEY"; exit 1; }
           rm -rf src-tauri/target/release/bundle
-          bun run tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          bun run tauri build --bundles nsis
 
       # O que o instalador põe ao lado do app (os sidecars e as licenças, sem o servidor local) e o executável: nada do
       # endereço, do id ou da telemetria do agentes.chat, e o servidor do build presente; no script do NSIS que o Tauri
-      # gerou (fora os comentários), o nome Bora.Bot, o esquema borabot e nenhum agentes.chat ou agenteschat.
+      # gerou (fora os comentários), o nome Bora.Bot, o esquema borabot e nenhum agentes.chat ou agenteschat; o endpoint
+      # e a chave pública do updater no executável; o instalador com o .sig da chave do app.
       - name: Conferir
         run: |
           falha() { echo "::error::$*"; exit 1; }
+          SETUP=$(ls "$RELEASE"/bundle/nsis/*-setup.exe)
+          [ "$(wc -l <<<"$SETUP")" = 1 ] || falha "esperado um instalador: $SETUP"
+          test -s "$SETUP.sig" || falha "não achei $SETUP.sig (artefatos do updater)"
+          ID_SIG=$(base64 -d < "$SETUP.sig" | sed -n 2p | base64 -d | head -c 10 | tail -c 8 | od -An -tx1 | tr -d ' \n')
+          [ "$ID_SIG" = 9700a6a341d5caae ] || falha "o .sig é da chave $ID_SIG, o app confia na 9700a6a341d5caae"
+          CONF=apps/desktop/src-tauri/tauri.conf.json
+          URL=$(jq -r '.plugins.updater.endpoints[0]' "$CONF")
+          PUBKEY=$(jq -r '.plugins.updater.pubkey' "$CONF")
+          [[ $URL == https://*/api/desktop/update\?* ]] || falha "endpoint do updater inesperado: $URL"
           for f in agentes-runner.exe agent-browser.exe agent-desktop.exe LICENSE NOTICE licenses/agent-browser/LICENSE \
             licenses/agent-desktop/LICENSE licenses/bun/LICENSE.md; do
             test -s "$RELEASE/$f" || falha "o app não traz $f"
@@ -193,6 +209,8 @@ jobs:
             SOBRA=$(grep -aoE 'app\.agentes\.chat|chat\.agentes\.desktop|telemetry\.agentes\.chat' "$exe" | sort -u || true)
             test -z "$SOBRA" || falha "$exe cita o agentes.chat: $SOBRA"
             grep -qaF "$SERVIDOR" "$exe" || falha "$exe não cita $SERVIDOR"
+            grep -qaF "$URL" "$exe" || falha "$exe não traz o endpoint do updater"
+            grep -qaF "$PUBKEY" "$exe" || falha "$exe não traz a chave pública do updater"
           done
           NSI="$RELEASE/nsis/${{ matrix.arch }}/installer.nsi"
           test -s "$NSI" || falha "não achei $NSI"
@@ -202,17 +220,79 @@ jobs:
           grep -qF '!define PRODUCTNAME "Bora.Bot"' <<<"$CODIGO" || falha "o instalador não se chama Bora.Bot"
           grep -F '!define MANUFACTURER' <<<"$CODIGO"
           grep -qF 'borabot' <<<"$CODIGO" || falha "o instalador não registra o esquema borabot"
-          echo "ok: ${EXES[*]}, servidor $SERVIDOR"
+          echo "ok: ${EXES[*]}, servidor $SERVIDOR, updater $URL, .sig da chave $ID_SIG"
 
-      - name: Nomear o instalador e o checksum
+      # Os nomes de desktopAssets (apps/server/src/routes/desktop.ts): o mesmo .exe é o download e o pacote do updater.
+      - name: Nomear o instalador, o checksum e a assinatura
         run: |
-          SRC=$(ls apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe)
-          [ "$(wc -l <<<"$SRC")" = 1 ] || { echo "::error::esperado um instalador: $SRC"; exit 1; }
-          NOME="Bora.Bot_${VERSAO}_${{ matrix.arch }}-setup.exe"
+          SRC=$(ls "$RELEASE"/bundle/nsis/*-setup.exe)
+          NOME="agentes_${VERSAO}_${{ matrix.arch }}-setup.exe"
           mkdir -p "$GITHUB_WORKSPACE/saida"
           cp "$SRC" "$GITHUB_WORKSPACE/saida/$NOME"
+          cp "$SRC.sig" "$GITHUB_WORKSPACE/saida/$NOME.sig"
           (cd "$GITHUB_WORKSPACE/saida" && sha256sum "$NOME" > "$NOME.sha256" && cat "$NOME.sha256")
           ls -l "$GITHUB_WORKSPACE/saida"
+
+      # O instalador num Windows limpo: (a) instala com /S e o app fica vivo 30 s; (b) o panic de teste
+      # (BORABOT_CRASH_TESTE=1, sem a caixa) sai com 0xc0000409, grava a linha no window.log e o relatório chega a um
+      # receptor HTTP local no lugar do Sentry (a DSN do ambiente vale mais que a do build).
+      - name: Smoke do instalador (abre; crash de teste vira relatório)
+        if: matrix.arch == 'x64'
+        working-directory: saida
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Falha($msg) { Write-Output "::error::$msg"; exit 1 }
+          function Parar { Get-Process agentes-*, agent-* -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3 }
+          $setup = (Get-ChildItem *-setup.exe | Select-Object -First 1).FullName
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Bora.Bot\agentes-desktop.exe"
+          if (-not (Test-Path $exe)) { Falha "o instalador não pôs $exe" }
+          $log = "$env:LOCALAPPDATA\bot.bora.desktop\logs\window.log"
+
+          "### (a) abre e fica vivo"
+          $p = Start-Process $exe -PassThru
+          Start-Sleep 30
+          $p.Refresh()
+          if ($p.HasExited) { Falha ("o app morreu antes de 30 s: exit 0x{0:X8}" -f $p.ExitCode) }
+          "vivo depois de 30 s"
+          Parar
+
+          "### (b) crash de teste"
+          $recebido = "$env:RUNNER_TEMP\envelopes.txt"
+          $receptor = "$env:RUNNER_TEMP\receptor.py"
+          @'
+          import http.server, sys
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_POST(self):
+                  body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+                  open(sys.argv[2], 'ab').write(self.path.encode() + b'\n' + body + b'\n')
+                  self.send_response(200); self.end_headers(); self.wfile.write(b'{}')
+              def log_message(self, *a): pass
+          http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
+          '@ | Set-Content $receptor
+          $srv = Start-Process python -ArgumentList '-I', $receptor, '18787', $recebido -PassThru
+          Start-Sleep 2
+          $env:BORABOT_CRASH_TESTE = '1'
+          $env:BORABOT_CRASH_SEM_CAIXA = '1'
+          $env:BORABOT_SENTRY_DSN = 'http://chave@127.0.0.1:18787/1'
+          $p = Start-Process $exe -PassThru
+          if (-not $p.WaitForExit(30000)) { Parar; Falha "o crash de teste não encerrou o app em 30 s (caixa aberta?)" }
+          Remove-Item Env:BORABOT_CRASH_TESTE, Env:BORABOT_CRASH_SEM_CAIXA, Env:BORABOT_SENTRY_DSN
+          Stop-Process -Id $srv.Id -Force
+          $codigo = '{0:X8}' -f $p.ExitCode
+          "exit 0x$codigo"
+          "--- window.log"; Get-Content $log -Tail 5
+          "--- recebido"; Get-Content $recebido -TotalCount 3 -ErrorAction SilentlyContinue
+          if ($codigo -ne 'C0000409') { Falha "exit 0x$codigo, esperado 0xC0000409" }
+          if (-not (Select-String -Path $log -SimpleMatch 'panic on thread main: panicked at' -Quiet)) { Falha "sem a linha do panic no window.log" }
+          if (-not (Test-Path $recebido)) { Falha "o receptor não recebeu envelope" }
+          $env_ = Get-Content $recebido -Raw
+          if ($env_ -notmatch '/api/1/envelope/') { Falha "o envelope não foi para /api/1/envelope/" }
+          if ($env_ -notmatch 'BORABOT_CRASH_TESTE: panic de teste') { Falha "o envelope não traz a mensagem do panic de teste" }
+          if ($env_ -match [regex]::Escape($env:USERNAME)) { Falha "o envelope traz o nome do usuário" }
+          if ($env_ -match '"server_name"') { Falha "o envelope traz o hostname" }
+          "ok: abre, e o crash de teste sai com 0xC0000409, grava o window.log e chega ao receptor"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
