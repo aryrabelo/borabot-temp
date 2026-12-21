@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/src-tauri/Cargo.toml b/apps/desktop/src-tauri/Cargo.toml
-index 4a3ca01..d9dcc08 100644
+index fd3113e747..5da3536f7e 100644
 --- a/apps/desktop/src-tauri/Cargo.toml
 +++ b/apps/desktop/src-tauri/Cargo.toml
 @@ -70,6 +70,7 @@ windows = { version = "0.62", features = [
@@ -11,7 +11,7 @@ index 4a3ca01..d9dcc08 100644
      "Win32_System_SystemInformation",
      "Win32_UI_Input_KeyboardAndMouse",
 diff --git a/apps/desktop/src-tauri/build.rs b/apps/desktop/src-tauri/build.rs
-index 5339c72..16e184a 100644
+index d735221552..fab043c08b 100644
 --- a/apps/desktop/src-tauri/build.rs
 +++ b/apps/desktop/src-tauri/build.rs
 @@ -44,6 +44,7 @@ const COMMANDS: &[&str] = &[
@@ -23,7 +23,7 @@ index 5339c72..16e184a 100644
      "this_mac_listening",
      "local_server_status",
 diff --git a/apps/desktop/src-tauri/capabilities/cover.json b/apps/desktop/src-tauri/capabilities/cover.json
-index 5b01972..d1382a2 100644
+index 5b01972ffa..d1382a20f8 100644
 --- a/apps/desktop/src-tauri/capabilities/cover.json
 +++ b/apps/desktop/src-tauri/capabilities/cover.json
 @@ -12,6 +12,7 @@
@@ -35,7 +35,7 @@ index 5b01972..d1382a2 100644
      "allow-server-choose",
      "allow-local-server-status",
 diff --git a/apps/desktop/src-tauri/src/crash.rs b/apps/desktop/src-tauri/src/crash.rs
-index de87c73..a462a95 100644
+index de87c73b2e..a462a95462 100644
 --- a/apps/desktop/src-tauri/src/crash.rs
 +++ b/apps/desktop/src-tauri/src/crash.rs
 @@ -107,7 +107,7 @@ pub fn install() {
@@ -92,7 +92,7 @@ index de87c73..a462a95 100644
  }
 diff --git a/apps/desktop/src-tauri/src/diag.rs b/apps/desktop/src-tauri/src/diag.rs
 new file mode 100644
-index 0000000..29c038a
+index 0000000000..29c038afa2
 --- /dev/null
 +++ b/apps/desktop/src-tauri/src/diag.rs
 @@ -0,0 +1,474 @@
@@ -571,7 +571,7 @@ index 0000000..29c038a
 +    }
 +}
 diff --git a/apps/desktop/src-tauri/src/lib.rs b/apps/desktop/src-tauri/src/lib.rs
-index e797532..161e68c 100644
+index d82d81d897..e3c87f5a7f 100644
 --- a/apps/desktop/src-tauri/src/lib.rs
 +++ b/apps/desktop/src-tauri/src/lib.rs
 @@ -20,6 +20,7 @@ mod cookies;
@@ -582,7 +582,7 @@ index e797532..161e68c 100644
  mod discover;
  mod dock;
  mod graphics;
-@@ -775,7 +776,9 @@ async fn notch_place(app: AppHandle, width: f64, height: f64) -> Result<Option<n
+@@ -790,7 +791,9 @@ async fn notch_place(app: AppHandle, width: f64, height: f64) -> Result<Option<n
  }
  
  pub fn run() {
@@ -593,7 +593,7 @@ index e797532..161e68c 100644
      crash::install();
      // The opening's start (vitals.rs).
      vitals::started();
-@@ -917,6 +920,7 @@ pub fn run() {
+@@ -933,6 +936,7 @@ pub fn run() {
              cover::cover_hold,
              cover::cover_server,
              cover::cover_details,
@@ -602,7 +602,7 @@ index e797532..161e68c 100644
              prepare::screen_access,
              prepare::screen_request,
 diff --git a/apps/desktop/src/cover/main.ts b/apps/desktop/src/cover/main.ts
-index 8525a96..f387399 100644
+index 8525a96a8b..f387399d5a 100644
 --- a/apps/desktop/src/cover/main.ts
 +++ b/apps/desktop/src/cover/main.ts
 @@ -69,6 +69,9 @@ let shownAt = performance.now();

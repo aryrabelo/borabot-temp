@@ -300,13 +300,13 @@ export const SAPO_INDISPONIVEL = '.sapo{display:block;width:96px;height:96px;bor
 // somando os .js do dist (só os de caminho `arquivo`, quando há). `fonte` diz de onde vem o código, para
 // revisar numa versão nova.
 // O agente do produto (AgentAvatar name="agentes.chat", o quadrado azul com olhos) ao lado da pergunta.
-const AVATAR_DO_PRODUTO = /\(0,([\w$]+)\.jsx\)\([\w$]+,\{name:`agentes\.chat`,size:`lg`(?:,[^{}()]*)?\}\)/g;
+const AVATAR_DO_PRODUTO = /([\w$]+)\.jsx\([\w$]+,\{name:`agentes\.chat`,size:`lg`(?:,[^{}()]*)?\}\)/g;
 // O da página de entrada (AuthPage, desde a v0.1.31 no chunk workspace junto do Standing, que fica): o único com o estado
 // `browser` (o login pelo navegador do app de computador) no `state`.
-const AVATAR_DA_ENTRADA = /\(0,([\w$]+)\.jsx\)\([\w$]+,\{name:`agentes\.chat`,size:`lg`,state:[\w$]+\|\|[\w$]+===`browser`[^{}()]*\}\)/g;
+const AVATAR_DA_ENTRADA = /([\w$]+)\.jsx\([\w$]+,\{name:`agentes\.chat`,size:`lg`,state:[\w$]+\|\|[\w$]+===`browser`[^{}()]*\}\)/g;
 // Vira o sapo do mesmo tamanho (.auth__ask .ac-avatar: 32 px); num host registrado (ADR 0194: o servidor
 // marca o <html> com data-host) fica o original.
-const sapoNoLugar = (original, jsx) => `(document.documentElement.hasAttribute(\`data-host\`)?${original}:(0,${jsx}.jsx)(\`img\`,{src:\`/favicon.svg\`,alt:\`\`,className:\`auth__sapo\`,width:32,height:32,style:{flex:\`none\`,width:32,height:32},"aria-hidden":!0}))`;
+const sapoNoLugar = (original, jsx) => `(document.documentElement.hasAttribute(\`data-host\`)?${original}:${jsx}.jsx(\`img\`,{src:\`/favicon.svg\`,alt:\`\`,className:\`auth__sapo\`,width:32,height:32,style:{flex:\`none\`,width:32,height:32},"aria-hidden":!0}))`;
 // Passo "Conecte uma IA" do cadastro (issue 8): a IA do workspace vem do pacote Bora.Bot, com a chave da empresa
 // ligada pela equipe (`bora adota-chave`). O card abre o WhatsApp do Ary (o do cartão Bora.bot do "Conectar uma IA",
 // que some nesta tela: CADASTRO_COM_CARD) e conclui o passo pelo "Conectar depois" do upstream; as outras opções
@@ -327,7 +327,7 @@ export const TEXTOS_BORA_IA = {
 };
 const noIdioma = (textos, chave) => `(document.documentElement.lang.startsWith(\`pt\`)?\`${textos['pt-BR'][chave]}\`:\`${textos.en[chave]}\`)`;
 const textoBora = (chave) => noIdioma(TEXTOS_BORA_IA, chave);
-const cardBora = (jsx, saindo, depois) => `document.documentElement.hasAttribute(\`data-host\`)?null:(0,${jsx}.jsx)(\`div\`,{className:\`onb__answer onb-ai__bora\`,children:(0,${jsx}.jsxs)(\`div\`,{className:\`arrival-opts\`,children:[(0,${jsx}.jsxs)(\`button\`,{type:\`button\`,className:\`ac-option\`,disabled:${saindo},onClick:()=>{window.open(\`${WHATSAPP_BORA}\`,\`_blank\`,\`noopener\`);${depois}()},children:[(0,${jsx}.jsx)(\`span\`,{className:\`arrival-opts__tile\`,"aria-hidden":\`true\`,children:(0,${jsx}.jsx)(\`img\`,{src:\`/favicon.svg\`,alt:\`\`,width:32,height:32})}),(0,${jsx}.jsxs)(\`span\`,{className:\`ac-option__text\`,children:[(0,${jsx}.jsx)(\`span\`,{className:\`ac-option__title\`,children:${textoBora('titulo')}}),(0,${jsx}.jsx)(\`span\`,{className:\`ac-option__desc\`,children:${textoBora('texto')}})]}),(0,${jsx}.jsx)(\`span\`,{className:\`arrival-opts__tag\`,children:${textoBora('tag')}})]}),(0,${jsx}.jsx)(\`p\`,{className:\`arrival-opts__label\`,children:${textoBora('outras')}})]})})`;
+const cardBora = (jsx, saindo, depois) => `document.documentElement.hasAttribute(\`data-host\`)?null:${jsx}.jsx(\`div\`,{className:\`onb__answer onb-ai__bora\`,children:${jsx}.jsxs(\`div\`,{className:\`arrival-opts\`,children:[${jsx}.jsxs(\`button\`,{type:\`button\`,className:\`ac-option\`,disabled:${saindo},onClick:()=>{window.open(\`${WHATSAPP_BORA}\`,\`_blank\`,\`noopener\`);${depois}()},children:[${jsx}.jsx(\`span\`,{className:\`arrival-opts__tile\`,"aria-hidden":\`true\`,children:${jsx}.jsx(\`img\`,{src:\`/favicon.svg\`,alt:\`\`,width:32,height:32})}),${jsx}.jsxs(\`span\`,{className:\`ac-option__text\`,children:[${jsx}.jsx(\`span\`,{className:\`ac-option__title\`,children:${textoBora('titulo')}}),${jsx}.jsx(\`span\`,{className:\`ac-option__desc\`,children:${textoBora('texto')}})]}),${jsx}.jsx(\`span\`,{className:\`arrival-opts__tag\`,children:${textoBora('tag')}})]}),${jsx}.jsx(\`p\`,{className:\`arrival-opts__label\`,children:${textoBora('outras')}})]})})`;
 // No passo do cadastro (rota /onboarding, fora de host registrado) o card acima já é o Bora: o cartão Bora.bot do
 // ConnectChoices não aparece ali, para não haver dois. Nos outros "Conectar uma IA" do app, aparece.
 const CADASTRO_COM_CARD = `(document.location?.pathname.startsWith(\`/onboarding\`)&&!document.documentElement.hasAttribute(\`data-host\`))`;
@@ -447,8 +447,8 @@ export function preencherCreditos(caixa, compacto, orgDado) {
 // O bloco da barra lateral: o Link do router para Configurações › IA e uso › Uso do workspace, com chave por workspace
 // (cada um monta o seu <a> e faz a sua leitura) e o mesmo preencherCreditos em modo compacto. Fora do trilho recolhido;
 // num host registrado, nada.
-const creditosNaLateral = (jsx, link, org) => `!document.documentElement.hasAttribute(\`data-host\`)&&(0,${jsx}.jsx)(${link},{to:\`/org/$orgId/settings/$section\`,params:{orgId:${org},section:\`usage\`},className:\`sidebar__item bora-creditos-lateral\`,style:{gap:4,height:\`auto\`,padding:\`8px 10px\`},title:${noIdioma(TEXTOS_CREDITOS, 'lateral')},"aria-label":${noIdioma(TEXTOS_CREDITOS, 'lateral')},ref:e=>{(${preencherCreditos})(e,!0,${org})}},\`bora-creditos-\${${org}}\`)`;
-const cardCreditos = (jsx, card, cabecalho) => `document.documentElement.hasAttribute(\`data-host\`)?null:(0,${jsx}.jsxs)(${card},{"aria-labelledby":\`sec-creditos-bora\`,children:[(0,${jsx}.jsx)(${cabecalho},{id:\`sec-creditos-bora\`,icon:\`chart\`,title:${noIdioma(TEXTOS_CREDITOS, 'titulo')},subtitle:${noIdioma(TEXTOS_CREDITOS, 'texto')}}),(0,${jsx}.jsx)(\`div\`,{className:\`bora-creditos\`,style:{display:\`grid\`,gap:12},ref:e=>{(${preencherCreditos})(e)}}),(0,${jsx}.jsx)(\`a\`,{className:\`ac-link\`,href:\`${CREDITOS_BORA}\`,target:\`_blank\`,rel:\`noopener\`,children:${noIdioma(TEXTOS_CREDITOS, 'link')}})]},\`creditos-bora\`)`;
+const creditosNaLateral = (jsx, link, org) => `!document.documentElement.hasAttribute(\`data-host\`)&&${jsx}.jsx(${link},{to:\`/org/$orgId/settings/$section\`,params:{orgId:${org},section:\`usage\`},className:\`sidebar__item bora-creditos-lateral\`,style:{gap:4,height:\`auto\`,padding:\`8px 10px\`},title:${noIdioma(TEXTOS_CREDITOS, 'lateral')},"aria-label":${noIdioma(TEXTOS_CREDITOS, 'lateral')},ref:e=>{(${preencherCreditos})(e,!0,${org})}},\`bora-creditos-\${${org}}\`)`;
+const cardCreditos = (jsx, card, cabecalho) => `document.documentElement.hasAttribute(\`data-host\`)?null:${jsx}.jsxs(${card},{"aria-labelledby":\`sec-creditos-bora\`,children:[${jsx}.jsx(${cabecalho},{id:\`sec-creditos-bora\`,icon:\`chart\`,title:${noIdioma(TEXTOS_CREDITOS, 'titulo')},subtitle:${noIdioma(TEXTOS_CREDITOS, 'texto')}}),${jsx}.jsx(\`div\`,{className:\`bora-creditos\`,style:{display:\`grid\`,gap:12},ref:e=>{(${preencherCreditos})(e)}}),${jsx}.jsx(\`a\`,{className:\`ac-link\`,href:\`${CREDITOS_BORA}\`,target:\`_blank\`,rel:\`noopener\`,children:${noIdioma(TEXTOS_CREDITOS, 'link')}})]},\`creditos-bora\`)`;
 // Quem pode ver chaves (manage_credentials, o dono e os admins): o OrgProvider liga este atributo no <html> a cada
 // workspace aberto, e o que só eles veem (o preço em US$ dos modelos) o lê. O Gestor do `bora` e os membros não o têm.
 export const ATRIBUTO_CHAVES = 'data-bora-chaves';
@@ -544,15 +544,15 @@ export function trechosFront(nome) {
     {
       id: 'logo-palavra',
       fonte: 'packages/ui/src/components/Logo.tsx (Logo, "agentes" e ".chat")',
-      padrao: /[\w$]+\?\(0,([\w$]+)\.jsxs\)\(`span`,\{className:`ac-logo__word`,"aria-hidden":`true`,children:\[\(0,\1\.jsx\)\(`span`,\{children:`agentes`\}\),\(0,\1\.jsx\)\(`span`,\{className:`ac-logo__chat`,children:[\w$]+\}\)\]\}\):(\(0,\1\.jsx\)\(`span`,\{"aria-hidden":`true`,children:)`agentes`\}\)/g,
+      padrao: /[\w$]+\?([\w$]+)\.jsxs\(`span`,\{className:`ac-logo__word`,"aria-hidden":`true`,children:\[\1\.jsx\(`span`,\{children:`agentes`\}\),\1\.jsx\(`span`,\{className:`ac-logo__chat`,children:[\w$]+\}\)\]\}\):(\1\.jsx\(`span`,\{"aria-hidden":`true`,children:)`agentes`\}\)/g,
       troca: (_, jsx, abertura) => `${abertura}\`${nome}\`})`,
     },
     {
       // O agente em SVG vira o sapo; o resto da função (memo do React) fica igual e sem uso.
       id: 'logo-marca',
       fonte: 'packages/ui/src/components/Logo.tsx (LogoMark)',
-      padrao: /\(0,([\w$]+)\.jsxs\)\(`svg`,\{viewBox:`0 0 32 32`,className:([\w$]+),style:([\w$]+),role:[\w$]+,"aria-label":([\w$]+),"aria-hidden":([\w$]+),children:\[[\w$]+,[\w$]+,[\w$]+,[\w$]+\]\}\)/g,
-      troca: (_, jsx, classe, estilo, rotulo, oculto) => `(0,${jsx}.jsx)(\`img\`,{src:\`/favicon.svg\`,alt:${rotulo}??\`\`,className:${classe},style:${estilo},"aria-hidden":${oculto}})`,
+      padrao: /([\w$]+)\.jsxs\(`svg`,\{viewBox:`0 0 32 32`,className:([\w$]+),style:([\w$]+),role:[\w$]+,"aria-label":([\w$]+),"aria-hidden":([\w$]+),children:\[[\w$]+,[\w$]+,[\w$]+,[\w$]+\]\}\)/g,
+      troca: (_, jsx, classe, estilo, rotulo, oculto) => `${jsx}.jsx(\`img\`,{src:\`/favicon.svg\`,alt:${rotulo}??\`\`,className:${classe},style:${estilo},"aria-hidden":${oculto}})`,
     },
     {
       id: 'sapo-entrada',
@@ -593,7 +593,7 @@ export function trechosFront(nome) {
       id: 'bora-no-passo-ia',
       fonte: 'apps/web/src/pages/OnboardingPage.tsx (passo ai: <AiStep> e o diálogo do "Conectar depois", finishAi)',
       arquivo: /^assets\/onboarding-[\w-]{8}\.js$/,
-      padrao: /(children:\[)(\(0,([\w$]+)\.jsx\)\([\w$]+,\{orgId:[\w$]+,agents:[\w$]+,onConnected:[\w$]+=>\{(?:[^{}]|\{[^{}]*\})*\}\}\),\(0,\3\.jsx\)\([\w$]+,\{open:[\w$]+,onOpenChange:[\w$]+,title:[\w$]+\(`onboarding\.flow\.ai\.skipTitle`\)[\s\S]{0,400}?\(0,\3\.jsx\)\([\w$]+,\{loading:([^,{}]+),disabled:[^,{}]+,onClick:\(\)=>\{[\w$]+\.track\(`onboarding_ai_skipped`\),([\w$]+)\(\)\},children:[\w$]+\(`onboarding\.flow\.ai\.skipGo`\))/g,
+      padrao: /(children:\[)(([\w$]+)\.jsx\([\w$]+,\{orgId:[\w$]+,agents:[\w$]+,onConnected:[\w$]+=>\{(?:[^{}]|\{[^{}]*\})*\}\}\),\3\.jsx\([\w$]+,\{open:[\w$]+,onOpenChange:[\w$]+,title:[\w$]+\(`onboarding\.flow\.ai\.skipTitle`\)[\s\S]{0,400}?\3\.jsx\([\w$]+,\{loading:([^,{}]+),disabled:[^,{}]+,onClick:\(\)=>\{[\w$]+\.track\(`onboarding_ai_skipped`\),([\w$]+)\(\)\},children:[\w$]+\(`onboarding\.flow\.ai\.skipGo`\))/g,
       troca: (_, antes, resto, jsx, saindo, depois) => `${antes}${cardBora(jsx, saindo, depois)},${resto}`,
     },
     {
@@ -619,7 +619,7 @@ export function trechosFront(nome) {
       id: 'conectar-cartao-bora',
       fonte: 'apps/web/src/components/arrival/ConnectChoices.tsx (as options do <OptionLinks className="arrival-opts"> devolvido)',
       arquivo: /^assets\/ConnectChoices-[\w-]{8}\.js$/,
-      padrao: /(([\w$]+)=\{value:`others`,[\s\S]{0,300}?onSelect:[\w$]+\},([\w$]+)=[\w$]+\.map\([\w$]+\),([\w$]+);[\s\S]{0,300}?\(\4=[\w$]+\?\[[\w$]+\(`key`,[\s\S]{0,1500}?\(0,([\w$]+)\.jsx\)\([\w$]+,\{(?:flat:!0,)?className:`arrival-opts`,options:\[)\.\.\.\3,\.\.\.([\w$]+)\?([\w$]+\.map\([\w$]+\)):\[\2\],\.\.\.\4,[\w$]+\]\}\)/g,
+      padrao: /(([\w$]+)=\{value:`others`,[\s\S]{0,300}?onSelect:[\w$]+\},([\w$]+)=[\w$]+\.map\([\w$]+\),([\w$]+)(?:,[\w$]+)*;[\s\S]{0,300}?\(\4=[\w$]+\?\[[\w$]+\(`key`,[\s\S]{0,1500}?([\w$]+)\.jsx\([\w$]+,\{(?:flat:!0,)?className:`arrival-opts`,options:\[)\.\.\.\3,\.\.\.([\w$]+)\?([\w$]+\.map\([\w$]+\)):\[\2\],\.\.\.\4,[\w$]+\]\}\)/g,
       troca: (_, inicio, outros, _primeiros, chave, jsx, aberto, planos) => `${inicio}...(${CADASTRO_COM_CARD}?[]:[${itemBora(jsx)}]),...${aberto}?${planos}:[${outros}],...${aberto}?${chave}:[]]})`,
     },
     {
@@ -673,8 +673,8 @@ export function trechosFront(nome) {
       id: 'creditos-no-uso',
       fonte: 'apps/web/src/pages/SettingsPage.tsx (UsageSection: usesApi && <ApiCard />)',
       arquivo: /^assets\/SettingsPage-[\w-]{8}\.js$/,
-      padrao: /([\w$]+)=([\w$]+)&&\(0,([\w$]+)\.jsx\)\(([\w$]+),\{\}\)(,[\w$]+\[\d+\]=\2,[\w$]+\[\d+\]=\1\);let [\w$]+;[^?]*\?\([\w$]+=[\w$]+&&\(0,\3\.jsxs\)\(([\w$]+),\{"aria-labelledby":`sec-usage`,children:\[\(0,\3\.jsx\)\(([\w$]+),\{id:`sec-usage`)/g,
-      troca: (achado, valor, usaApi, jsx, api, _resto, card, cabecalho) => achado.replace(`${valor}=${usaApi}&&(0,${jsx}.jsx)(${api},{})`, () => `${valor}=[${cardCreditos(jsx, card, cabecalho)},${usaApi}&&(0,${jsx}.jsx)(${api},{},\`api\`)]`),
+      padrao: /([\w$]+)=([\w$]+)&&([\w$]+)\.jsx\(([\w$]+),\{\}\)(,[\w$]+\[\d+\]=\2,[\w$]+\[\d+\]=\1\),[^?]*\?\([\w$]+=[\w$]+&&\3\.jsxs\(([\w$]+),\{"aria-labelledby":`sec-usage`,children:\[\3\.jsx\(([\w$]+),\{id:`sec-usage`)/g,
+      troca: (achado, valor, usaApi, jsx, api, _resto, card, cabecalho) => achado.replace(`${valor}=${usaApi}&&${jsx}.jsx(${api},{})`, () => `${valor}=[${cardCreditos(jsx, card, cabecalho)},${usaApi}&&${jsx}.jsx(${api},{},\`api\`)]`),
     },
     {
       // Uso em créditos sem US$: "Gastos da API por tipo" e "Orçamento padrão" (só em US$, para quem tem view_usage) saem
@@ -710,7 +710,7 @@ export function trechosFront(nome) {
       id: 'governanca-sem-usd',
       fonte: 'apps/web/src/components/team/TeamUsage.tsx (can(org, "view_usage") ? <PeopleTab /> : <MyUsage />)',
       arquivo: /^assets\/org\._orgId\.team-[\w-]{8}\.js$/,
-      padrao: /([\w$]+)\(([\w$]+),`view_usage`\)(\?\(0,([\w$]+)\.jsx\)\([\w$]+,\{\}\):\(0,\4\.jsx\)\([\w$]+,\{\}\))/g,
+      padrao: /([\w$]+)\(([\w$]+),`view_usage`\)(\?([\w$]+)\.jsx\([\w$]+,\{\}\):\4\.jsx\([\w$]+,\{\}\))/g,
       troca: (_, can, org, resto) => `${can}(${org},\`view_usage\`)&&!${CREDITOS_DA_ORG}(${org}.id)${resto}`,
     },
     {
@@ -736,7 +736,7 @@ export function trechosFront(nome) {
       id: 'novo-agente-sem-orcamento',
       fonte: 'apps/web/src/pages/NewAgentPage.tsx (newag__sect "budgetTitle" e o card do BudgetField)',
       arquivo: /^assets\/org\._orgId\.agents\.new-[\w-]{8}\.js$/,
-      padrao: /(\(0,([\w$]+)\.jsx\)\(`div`,\{className:`newag__sect`,children:\(0,\2\.jsxs\)\(`div`,\{className:`ac-hintline`,children:\[\(0,\2\.jsxs\)\(`h2`,\{children:\[\(0,\2\.jsx\)\([\w$]+,\{name:`wallet`\}\),[\w$]+\(`newAgent\.budgetTitle`\)[\s\S]{0,500}?)(\(0,\2\.jsx\)\([\w$]+,\{as:`div`,className:`newag__card`,children:[\w$]+\?\(0,\2\.jsxs\)\(\2\.Fragment,\{children:\[\(0,\2\.jsx\)\([\w$]+,\{id:`ag-budget`)/g,
+      padrao: /(([\w$]+)\.jsx\(`div`,\{className:`newag__sect`,children:\2\.jsxs\(`div`,\{className:`ac-hintline`,children:\[\2\.jsxs\(`h2`,\{children:\[\2\.jsx\([\w$]+,\{name:`wallet`\}\),[\w$]+\(`newAgent\.budgetTitle`\)[\s\S]{0,500}?)(\2\.jsx\([\w$]+,\{as:`div`,className:`newag__card`,children:[\w$]+\?\2\.jsxs\(\2\.Fragment,\{children:\[\2\.jsx\([\w$]+,\{id:`ag-budget`)/g,
       troca: (_, secao, _jsx, cartao) => `${COM_CREDITOS}?null:${secao}${COM_CREDITOS}?null:${cartao}`,
     },
     {
@@ -744,7 +744,7 @@ export function trechosFront(nome) {
       id: 'braco-direito-sem-orcamento',
       fonte: 'apps/web/src/components/RightHandSettings.tsx (usesApi && <SettingRow id="rh-budget">)',
       arquivo: /^assets\/RightHandSettings-[\w-]{8}\.js$/,
-      padrao: /([\w$]+&&)(\(0,[\w$]+\.jsx\)\([\w$]+,\{id:`rh-budget`,title:)/g,
+      padrao: /([\w$]+&&)([\w$]+\.jsx\([\w$]+,\{id:`rh-budget`,title:)/g,
       troca: (_, antes, linha) => `${antes}!${COM_CREDITOS}&&${linha}`,
     },
     {
@@ -752,7 +752,7 @@ export function trechosFront(nome) {
       id: 'aprovacoes-sem-teto',
       fonte: 'apps/web/src/components/ApprovalCover.tsx (SettingRow id="rh-budget" className="rh-money")',
       arquivo: /^assets\/ApprovalCover-[\w-]{8}\.js$/,
-      padrao: /(\(0,[\w$]+\.jsxs\)\([\w$]+,\{id:`rh-budget`,className:`rh-money`,)/g,
+      padrao: /([\w$]+\.jsxs\([\w$]+,\{id:`rh-budget`,className:`rh-money`,)/g,
       troca: (_, linha) => `${COM_CREDITOS}?null:${linha}`,
     },
     {
@@ -790,12 +790,13 @@ export function trechosFront(nome) {
     },
     {
       // Barra lateral do workspace: o bloco de créditos (saldo e janela de 5 h) entra nos filhos do Fragment da lateral,
-      // logo antes do rodapé de feedback (`lead`), e só fora do trilho recolhido, como ele. O org é o `a.id` do
-      // OrgProvider e o Link é o do router que a própria lateral usa (to `/org/$orgId/...`).
+      // logo antes da linha da engrenagem (`sidebar__gearline`, desde a v0.1.33 no lugar do rodapé de feedback, que saiu)
+      // e só fora do trilho recolhido, como ela. O org é o `a.id` do OrgProvider e o Link é o do router que a própria
+      // lateral usa (to `/org/$orgId/...`).
       id: 'creditos-na-lateral',
-      fonte: 'apps/web/src/components/Sidebar.tsx (Sidebar: o Fragment [top, …, <Feedback lead>, foot])',
+      fonte: 'apps/web/src/components/Sidebar.tsx (Sidebar: o Fragment main [top, …, gearline, foot])',
       arquivo: /^assets\/Sidebar-[\w-]{8}\.js$/,
-      padrao: /(\{org:([\w$]+),me:[\w$]+\}=[\w$]+\(\),([\w$]+)=\2\.id,(?:(?!function )[\s\S])*?\(0,([\w$]+)\.jsxs\)\(([\w$]+),\{to:`\/org\/\$orgId\/(?:(?!function )[\s\S])*?([\w$]+)=!([\w$]+)&&\(0,\4\.jsx\)\([\w$]+,\{lead:(?:(?!function )[\s\S])*?[\w$]+=\(0,\4\.jsxs\)\(\4\.Fragment,\{children:\[(?:[\w$]+,)*)\6(,[\w$]+\]\}\))/g,
+      padrao: /(\{org:([\w$]+),me:[\w$]+\}=[\w$]+\(\),([\w$]+)=\2\.id,(?:(?!function )[\s\S])*?([\w$]+)\.jsxs\(([\w$]+),\{to:`\/org\/\$orgId\/(?:(?!function )[\s\S])*?([\w$]+)=!([\w$]+)&&[\w$]+&&\4\.jsxs\(`div`,\{className:`sidebar__gearline`,(?:(?!function )[\s\S])*?[\w$]+=\4\.jsxs\(\4\.Fragment,\{children:\[(?:[\w$]+,)*)\6(,[\w$]+\]\}\))/g,
       troca: (_, antes, _orgObj, org, jsx, link, rodape, trilho, depois) => `${antes}!${trilho}&&${creditosNaLateral(jsx, link, org)},${rodape}${depois}`,
     },
     {
@@ -828,7 +829,7 @@ export function trechosFront(nome) {
       // comando de atualizar o runner logo abaixo.
       id: 'download-mac-runner',
       fonte: 'apps/web/src/components/devices/ConnectPhone.tsx (DOWNLOAD_URL)',
-      padrao: /\(0,([\w$]+)\.jsx\)\([\w$]+,\{asChild:!0,size:`sm`,icon:`external`,children:\(0,\1\.jsx\)\(`a`,\{href:`https:\/\/agentes\.chat\/download`,target:`_blank`,rel:`noopener noreferrer`,children:[\w$]+\(`hosting\.get\.download`\)\}\)\}\)/g,
+      padrao: /([\w$]+)\.jsx\([\w$]+,\{asChild:!0,size:`sm`,icon:`external`,children:\1\.jsx\(`a`,\{href:`https:\/\/agentes\.chat\/download`,target:`_blank`,rel:`noopener noreferrer`,children:[\w$]+\(`hosting\.get\.download`\)\}\)\}\)/g,
       troca: () => 'null',
       ids: { 'url/domínio/endereço': -1 },
     },
@@ -836,8 +837,9 @@ export function trechosFront(nome) {
       // Sem lojas de celular: o cartão "Celular" da página de apps some, e com ele o Google Play do app deles.
       id: 'lojas-celular',
       fonte: 'apps/web/src/lib/phone-apps.ts (phoneStores)',
-      padrao: /,([\w$]+)=`https:\/\/play\.google\.com\/store\/apps\/details\?id=chat\.agentes\.app`,([\w$]+)=`https:\/\/testflight\.apple\.com\/join\/[\w-]+`;function ([\w$]+)\(([\w$]+)\)\{return\[\.\.\.\4\?\[\{id:`testFlight`,href:\2,mark:`apple`\}\]:\[\],\{id:`googlePlay`,href:\1,mark:`android`\}\]\}/g,
-      troca: (_, _play, _testFlight, funcao, cloud) => `;function ${funcao}(${cloud}){return[]}`,
+      // Desde a v0.1.33 o phoneStores é um hook (lê o cloud da instância) com a lista numa função inline no memo.
+      padrao: /,([\w$]+)=`https:\/\/play\.google\.com\/store\/apps\/details\?id=chat\.agentes\.app`,([\w$]+)=`https:\/\/testflight\.apple\.com\/join\/[\w-]+`;(function [\w$]+\(\)\{[^{}]*?=function\(([\w$]+)\)\{)return\[\.\.\.\4\?\[\{id:`testFlight`,href:\2,mark:`apple`\}\]:\[\],\{id:`googlePlay`,href:\1,mark:`android`\}\]\}/g,
+      troca: (_, _play, _testFlight, antes) => `;${antes}return[]}`,
     },
     {
       // "Abrir no celular" abre o app de celular deles por QR code: o diálogo não abre mais, de onde quer que venha
@@ -845,28 +847,28 @@ export function trechosFront(nome) {
       // Computador (um código para digitar no login de outro computador): some junto, até o Ary decidir...
       id: 'abrir-no-celular',
       fonte: 'apps/web/src/components/OpenOnPhone.tsx (OpenOnPhoneDialog)',
-      padrao: /function ([\w$]+)\(([\w$]+)\)\{(?=let [\w$]+=\(0,[\w$]+\.c\)\(\d+\),\{open:[\w$]+,onClose:[\w$]+,tab:[\w$]+,onAddPassword:[\w$]+\}=\2,[^;]*;[\s\S]{0,1200}?[\w$]+\(`openOnPhone\.title`\))/g,
+      padrao: /function ([\w$]+)\(([\w$]+)\)\{(?=let [\w$]+=[\w$]+\.c\(\d+\),\{open:[\w$]+,onClose:[\w$]+,tab:[\w$]+,onAddPassword:[\w$]+\}=\2,[^;]*;[\s\S]{0,1200}?[\w$]+\(`openOnPhone\.title`\))/g,
       troca: (achado) => `${achado}return null;`,
     },
     {
       // ...a linha dela em Configurações › Sua conta some...
       id: 'abrir-no-celular-conta',
       fonte: 'apps/web/src/components/AccountSettings.tsx (PrefRow account-phone)',
-      padrao: /\(0,[\w$]+\.jsx\)\([\w$]+,\{id:`account-phone`,title:[\w$]+,onOpen:[\w$]+\}\)/g,
+      padrao: /[\w$]+\.jsx\([\w$]+,\{id:`account-phone`,title:[\w$]+,onOpen:[\w$]+\}\)/g,
       troca: () => 'null',
     },
     {
       // ...e o botão dela na linha "Celular" dos avisos também (a linha fica, com o estado).
       id: 'abrir-no-celular-avisos',
       fonte: 'apps/web/src/components/NoticePrefs.tsx (notice-phone)',
-      padrao: /\(0,[\w$]+\.jsx\)\([\w$]+,\{size:`sm`,icon:`phone`,"aria-label":[\w$]+\(`shell\.openOnPhone`\),onClick:\(\)=>[\w$]+\(!0\),children:[\w$]+\(`noticePrefs\.phoneOpen`\)\}\)/g,
+      padrao: /[\w$]+\.jsx\([\w$]+,\{size:`sm`,icon:`phone`,"aria-label":[\w$]+\(`shell\.openOnPhone`\),onClick:\(\)=>[\w$]+\(!0\),children:[\w$]+\(`noticePrefs\.phoneOpen`\)\}\)/g,
       troca: () => 'null',
     },
     {
       // O "Como instalar" da página de apps levava a /download, que agora vai para a raiz.
       id: 'apps-como-instalar',
       fonte: 'apps/web/src/components/AppsDownload.tsx (gapps__more)',
-      padrao: /\(0,[\w$]+\.jsx\)\(`a`,\{className:`ac-link gapps__more`,href:`\/download`,target:`_blank`,rel:`noopener noreferrer`,children:[\w$]+\(`appsDownload\.howTo`\)\}\)/g,
+      padrao: /[\w$]+\.jsx\(`a`,\{className:`ac-link gapps__more`,href:`\/download`,target:`_blank`,rel:`noopener noreferrer`,children:[\w$]+\(`appsDownload\.howTo`\)\}\)/g,
       troca: () => 'null',
     },
     {
@@ -884,7 +886,7 @@ export function trechosFront(nome) {
       id: 'sem-feito-com',
       fonte: 'apps/web/src/components/AuthLayout.tsx (auth__powered)',
       arquivo: /^assets\/workspace-[\w-]{8}\.js$/,
-      padrao: /[\w$]+\?\.poweredBy&&\(0,([\w$]+)\.jsx\)\(`p`,\{className:`auth__powered`,children:\(0,\1\.jsx\)\(`a`,\{className:`ac-link`,href:`https:\/\/agentes\.chat`,children:[\w$]+\(`auth\.poweredBy`\)\}\)\}\)/g,
+      padrao: /[\w$]+\?\.poweredBy&&([\w$]+)\.jsx\(`p`,\{className:`auth__powered`,children:\1\.jsx\(`a`,\{className:`ac-link`,href:`https:\/\/agentes\.chat`,children:[\w$]+\(`auth\.poweredBy`\)\}\)\}\)/g,
       troca: () => 'null',
       ids: { 'url/domínio/endereço': -1 },
     },
@@ -950,12 +952,12 @@ export function trechosFront(nome) {
       id: 'sobre-discreto',
       fonte: 'apps/web/src/components/AboutSettings.tsx (AboutSection: o Card about-made; desde a v0.1.31 no chunk AppIconPicker)',
       arquivo: /^assets\/AppIconPicker-[\w-]{8}\.js$/,
-      padrao: /(?<antes>let (?<inst>[\w$]+)=[\w$]+\([\w$]+\),(?<src>[\w$]+)=\k<inst>\.data\?\.sourceUrl\?\?`https:\/\/github\.com\/agentes-chat\/agentes-chat`,[\s\S]*?\((?<base>[\w$]+)=\(0,(?<jsx>[\w$]+)\.jsx\)\(`span`,\{children:\(0,\k<jsx>\.jsx\)\([\w$]+,\{i18nKey:`settings\.about\.basedOn`,components:\{site:\(0,\k<jsx>\.jsx\)\((?<out>[\w$]+),\{href:[\w$]+\}\)\}\}\)\}\),[\s\S]*?\(0,\k<jsx>\.jsx\)\((?<cab>[\w$]+),\{id:`about-made`,title:\k<base>,subtitle:\(0,\k<jsx>\.jsx\)\([\w$]+,\{i18nKey:`settings\.about\.license`,components:\{license:\(0,\k<jsx>\.jsx\)\(\k<out>,\{href:(?<lic>[\w$]+)\}\)\}\}\)\}\)[\s\S]*?=(?<tr>[\w$]+)\(`settings\.about\.source`\)[\s\S]*?\(0,\k<jsx>\.jsx\)\([\w$]+,\{id:`about-computers`[\s\S]*?\):(?<pcs>[\w$]+)=[\w$]+\[\d+\];[\s\S]*?\(0,\k<jsx>\.jsxs\)\([\w$]+,\{"aria-labelledby":`about-made`,children:\[)[\w$]+,[\w$]+,[\w$]+\]\}\)/g,
+      padrao: /(?<antes>let (?<inst>[\w$]+)=[\w$]+\([\w$]+\),(?<src>[\w$]+)=\k<inst>\.data\?\.sourceUrl\?\?`https:\/\/github\.com\/agentes-chat\/agentes-chat`,[\s\S]*?\((?<base>[\w$]+)=(?<jsx>[\w$]+)\.jsx\(`span`,\{children:\k<jsx>\.jsx\([\w$]+,\{i18nKey:`settings\.about\.basedOn`,components:\{site:\k<jsx>\.jsx\((?<out>[\w$]+),\{href:[\w$]+\}\)\}\}\)\}\),[\s\S]*?\k<jsx>\.jsx\((?<cab>[\w$]+),\{id:`about-made`,title:\k<base>,subtitle:\k<jsx>\.jsx\([\w$]+,\{i18nKey:`settings\.about\.license`,components:\{license:\k<jsx>\.jsx\(\k<out>,\{href:(?<lic>[\w$]+)\}\)\}\}\)\}\)[\s\S]*?=(?<tr>[\w$]+)\(`settings\.about\.source`\)[\s\S]*?\k<jsx>\.jsx\([\w$]+,\{id:`about-computers`[\s\S]*?\):(?<pcs>[\w$]+)=[\w$]+\[\d+\],[\s\S]*?\k<jsx>\.jsxs\([\w$]+,\{"aria-labelledby":`about-made`,children:\[)[\w$]+,[\w$]+,[\w$]+\]\}\)/g,
       troca: (...args) => {
         const { antes, inst, src, base, jsx, out, cab, lic, tr, pcs } = args.at(-1);
-        const titulo = `(0,${jsx}.jsxs)(\`span\`,{className:\`ac-iconline\`,children:[\`${nome}\`,${inst}.data&&(0,${jsx}.jsx)(\`span\`,{className:\`ac-num\`,children:${inst}.data.version})]})`;
-        const pe = `(0,${jsx}.jsxs)(\`p\`,{className:\`ac-card__foot\`,children:[${base},\` · \`,(0,${jsx}.jsx)(${out},{href:${lic},children:\`AGPL v3\`}),\` · \`,(0,${jsx}.jsx)(${out},{href:${src},children:${tr}(\`settings.about.source\`)}),(0,${jsx}.jsx)(\`br\`,{}),${tr}(\`settings.about.copyright\`),\` · © 2026 ${nome}\`]})`;
-        return `${antes}(0,${jsx}.jsx)(${cab},{id:\`about-made\`,title:${titulo}}),${pcs},${pe}]})`;
+        const titulo = `${jsx}.jsxs(\`span\`,{className:\`ac-iconline\`,children:[\`${nome}\`,${inst}.data&&${jsx}.jsx(\`span\`,{className:\`ac-num\`,children:${inst}.data.version})]})`;
+        const pe = `${jsx}.jsxs(\`p\`,{className:\`ac-card__foot\`,children:[${base},\` · \`,${jsx}.jsx(${out},{href:${lic},children:\`AGPL v3\`}),\` · \`,${jsx}.jsx(${out},{href:${src},children:${tr}(\`settings.about.source\`)}),${jsx}.jsx(\`br\`,{}),${tr}(\`settings.about.copyright\`),\` · © 2026 ${nome}\`]})`;
+        return `${antes}${jsx}.jsx(${cab},{id:\`about-made\`,title:${titulo}}),${pcs},${pe}]})`;
       },
     },
     {
@@ -977,7 +979,7 @@ export const PENSO_COM_BORA = { 'pt-BR': 'o Bora.Bot', en: 'Bora.Bot' };
 export const WHATSAPP_BORA = `https://wa.me/5593991223444?text=${encodeURIComponent('Quero ativar o Bora.bot no meu workspace')}`;
 export const DESCRICAO_BORA = { 'pt-BR': 'Créditos inclusos, sem precisar de conta em outra IA', en: 'Credits included, no account with another AI needed' };
 // O sapo é a marca da linha, solta como as dos outros planos nas linhas planas (`flat`, v0.1.19), na altura da chave (20).
-const itemBora = (jsx) => `{value:\`bora\`,leading:(0,${jsx}.jsx)(\`img\`,{src:\`/favicon.svg\`,alt:\`\`,width:20,height:20,"aria-hidden":\`true\`}),title:\`${NOME_BORA}\`,description:document.documentElement.lang.startsWith(\`pt\`)?\`${DESCRICAO_BORA['pt-BR']}\`:\`${DESCRICAO_BORA.en}\`,onSelect:()=>window.open(\`${WHATSAPP_BORA}\`,\`_blank\`,\`noopener\`)}`;
+const itemBora = (jsx) => `{value:\`bora\`,leading:${jsx}.jsx(\`img\`,{src:\`/favicon.svg\`,alt:\`\`,width:20,height:20,"aria-hidden":\`true\`}),title:\`${NOME_BORA}\`,description:document.documentElement.lang.startsWith(\`pt\`)?\`${DESCRICAO_BORA['pt-BR']}\`:\`${DESCRICAO_BORA.en}\`,onSelect:()=>window.open(\`${WHATSAPP_BORA}\`,\`_blank\`,\`noopener\`)}`;
 // Hold de cobrança `ended` (ADR 0079): na Fase 3 é o pacote do mês do workspace que acabou, não uma assinatura que
 // terminou. Só pt-BR e en; os outros 12 idiomas ficam com o texto do upstream. Cada `de` é o literal compilado
 // inteiro, trocado antes da troca do nome e achado exatamente 1 vez no bundle do idioma (senão o passo falha).

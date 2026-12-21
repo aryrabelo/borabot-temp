@@ -8,13 +8,16 @@
 //
 // Reprova (código 1, uma linha por falha) se:
 // - faltar uma das variáveis de ESPERADO, ou o valor dela for outro;
-// - EMAIL_FROM faltar, citar "agentes" ou não for `Nome <endereço@app.bora.bot>`;
+// - EMAIL_FROM faltar, citar "agentes" ou não for `Nome <endereço@mail.bora.bot>` (domínio verificado no Cloudflare
+//   Email Sending), ou SMTP_URL não for `${SMTP_URL:?}` (o token vem do .env; sem ela o e-mail vai só para o log);
 // - algum valor de env casar com os padrões da varredura (marca/varredura.mjs, PADROES e PADROES_EXATOS). "agentes"
 //   sozinho é o usuário e o banco do Postgres (DATABASE_URL) e não conta;
 // - uma variável aparecer duas vezes, ou o bloco `environment` do serviço não for um mapa `NOME: valor`;
 // - OUTBOUND_ALLOW_HOSTS não for exatamente HOSTS_PERMITIDOS, nessa ordem (a lista libera o nome em qualquer porta), ou
 //   o `extra_hosts` do serviço não for exatamente EXTRA_HOSTS, uma linha por nome;
-// - aparecer uma de REDE_ABERTA: o workspace de um cliente alcançaria a rede do servidor.
+// - aparecer uma de REDE_ABERTA: o workspace de um cliente alcançaria a rede do servidor;
+// - TRUSTED_PROXIES não for exatamente FAIXAS_CLOUDFLARE: uma faixa a mais deixaria um cliente forjar o IP no
+//   X-Forwarded-For (rate limit, Turnstile, sessões).
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -31,7 +34,8 @@ export const ESPERADO = [
   // Sem ALLOW_SIGNUP=true o default liga o endpoint de modelo na rede do servidor (allowsPrivateEndpoints, v0.1.20).
   ['MODEL_ENDPOINTS_PRIVATE', 'false', 'o endpoint de modelo próprio de um workspace na rede do servidor e por http'],
 ];
-export const DOMINIO_EMAIL = 'app.bora.bot';
+export const DOMINIO_EMAIL = 'mail.bora.bot';
+const SMTP_URL = '${SMTP_URL:?}';
 // O nó da tailnet que só expõe o gateway da Magpie (decisão do Ary, 2026-12-02), e o extra_hosts que o resolve: o DNS
 // do Docker no contêiner não resolve a tailnet.
 export const HOST_MAGPIE = 'magpie-bora.<tailnet>.ts.net';
@@ -42,6 +46,14 @@ export const HOST_LOJA = 'loja.ts.bora.bot';
 export const HOSTS_PERMITIDOS = [HOST_MAGPIE, HOST_LOJA];
 const EXTRA_HOSTS = [`${HOST_MAGPIE}:\${MAGPIE_BORA_IP:?}`, `${HOST_LOJA}:100.88.227.102`];
 const REDE_ABERTA = ['OUTBOUND_ALLOW_CIDRS', 'HOST_COMPUTER_TOKEN'];
+// app.bora.bot atrás do proxy da Cloudflare (2026-12-20): as faixas de https://api.cloudflare.com/client/v4/ips, na
+// ordem da API (IPv4 e depois IPv6). As mesmas ficam no Traefik (forwardedHeaders.trustedIPs).
+export const FAIXAS_CLOUDFLARE = [
+  '173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18',
+  '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13',
+  '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22', '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32',
+  '2405:b500::/32', '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32',
+];
 export const YAML_PADRAO = join(dirname(fileURLToPath(import.meta.url)), '..', 'deploy', 'chatbora.yaml');
 const SERVICO = 'agentes';
 const PROIBIDOS = [new RegExp(PADROES.join('|'), 'i'), new RegExp(PADROES_EXATOS.join('|'))];
@@ -121,11 +133,16 @@ export function conferirEnv(texto) {
   if (de === undefined) falhas.push(`falta EMAIL_FROM (sem ela o remetente é "agentes.chat <ping@HOST>")`);
   else if (/agentes/i.test(de)) falhas.push(`EMAIL_FROM cita "agentes": ${de}`);
   else if (!formato.test(de)) falhas.push(`EMAIL_FROM fora do formato "Nome <endereço@${DOMINIO_EMAIL}>": ${de}`);
+  const smtp = valores.get('SMTP_URL');
+  if (smtp !== SMTP_URL) falhas.push(`SMTP_URL=${smtp ?? '(falta)'}, esperado ${SMTP_URL} (o token vem do .env; sem ela o e-mail só vai para o log)`);
   const permitidos = valores.get('OUTBOUND_ALLOW_HOSTS');
   const lista = HOSTS_PERMITIDOS.join(',');
   if (permitidos === undefined) falhas.push(`falta OUTBOUND_ALLOW_HOSTS=${lista} (a Magpie dos workspaces do Ary e a loja do m5)`);
   else if (permitidos !== lista) falhas.push(`OUTBOUND_ALLOW_HOSTS=${permitidos}, esperado só ${lista} (a lista libera cada nome em qualquer porta)`);
   for (const nome of REDE_ABERTA) if (valores.has(nome)) falhas.push(`${nome} abre a rede do servidor a qualquer workspace; tire do yaml`);
+  const proxies = valores.get('TRUSTED_PROXIES');
+  const faixas = FAIXAS_CLOUDFLARE.join(',');
+  if (proxies !== faixas) falhas.push(`TRUSTED_PROXIES=${proxies ?? '(falta)'}, esperado só as faixas da Cloudflare ${faixas} (outra faixa deixa o cliente forjar o IP)`);
   const extra = lerExtraHosts(texto);
   const esperados = EXTRA_HOSTS.map((linha) => `"${linha}"`).join(', ');
   if (extra === null) falhas.push(`falta extra_hosts com ${esperados} em services.${SERVICO}`);

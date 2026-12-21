@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/src-tauri/src/deep_link.rs b/apps/desktop/src-tauri/src/deep_link.rs
-index 286837d..97868dc 100644
+index 286837d91d..97868dc32b 100644
 --- a/apps/desktop/src-tauri/src/deep_link.rs
 +++ b/apps/desktop/src-tauri/src/deep_link.rs
 @@ -20,7 +20,8 @@ use serde_json::Value;
@@ -66,22 +66,22 @@ index 286837d..97868dc 100644
  
  #[tauri::command]
 diff --git a/apps/desktop/src-tauri/src/main_window.rs b/apps/desktop/src-tauri/src/main_window.rs
-index e3eafe0..f1caea1 100644
+index d248555df8..cb404cb56d 100644
 --- a/apps/desktop/src-tauri/src/main_window.rs
 +++ b/apps/desktop/src-tauri/src/main_window.rs
-@@ -370,8 +370,10 @@ fn build(app: &AppHandle, page: Option<Url>) -> Result<(), String> {
-         // it catches a connector's sign-in that comes back to this computer (`connectorRelay`, oauth_relay.rs), and
+@@ -371,8 +371,10 @@ fn build(app: &AppHandle, page: Option<Url>) -> Result<(), String> {
          // that the window has no title bar of the system's and its page draws the window's buttons (`windowButtons`,
-         // Windows: title_bar.rs); nothing else.
+         // Windows: title_bar.rs), and that it takes the language the site shows, which the app's own windows follow
+         // (`locale`); nothing else.
 +        // Bora.Bot (modificado do agentes.chat): one server, so no other server at sign-in (`servers`) and no other
 +        // servers' workspaces (`workspaces`). The browser comes back by `borabot://` (marca/ trades the web's links).
          .initialization_script(format!(
--            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, connectorRelay: true, cache: true, callFloat: true, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?}, seen: {seen}, windowButtons: {window_buttons} }});\n{cache_preload}",
-+            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: false, files: true, connectorReturn: true, signedInLink: true, workspaces: false, appIcon: true, settings: 1, connectorRelay: true, cache: true, callFloat: true, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?}, seen: {seen}, windowButtons: {window_buttons} }});\n{cache_preload}",
+-            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: true, files: true, connectorReturn: true, signedInLink: true, workspaces: true, appIcon: true, settings: 1, connectorRelay: true, cache: true, callFloat: true, locale: true, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?}, seen: {seen}, windowButtons: {window_buttons} }});\n{cache_preload}",
++            "window.__agentesDesktop = Object.freeze({{ version: {version:?}, platform: {PLATFORM:?}, servers: false, files: true, connectorReturn: true, signedInLink: true, workspaces: false, appIcon: true, settings: 1, connectorRelay: true, cache: true, callFloat: true, locale: true, renderer: {renderer:?}, system: {system}, osVersion: {os_version}, arch: {arch:?}, seen: {seen}, windowButtons: {window_buttons} }});\n{cache_preload}",
              renderer = crate::graphics::renderer(),
              system = serde_json::to_string(&crate::graphics::system()).unwrap_or_else(|_| "null".into()),
              os_version = serde_json::to_string(&crate::prepare::system_version()).unwrap_or_else(|_| "null".into()),
-@@ -1709,12 +1711,8 @@ pub async fn this_mac(app: AppHandle, webview: tauri::Webview, request: Value) -
+@@ -1717,12 +1719,8 @@ pub async fn this_mac(app: AppHandle, webview: tauri::Webview, request: Value) -
              }
              return Ok(json!({}));
          }
@@ -96,7 +96,7 @@ index e3eafe0..f1caea1 100644
          // This computer's settings, never the site's to draw (ADR 0265).
          Some("settings") => {
              let route = settings_route(&request).ok_or("unknown section")?;
-@@ -1743,12 +1741,8 @@ pub async fn this_mac(app: AppHandle, webview: tauri::Webview, request: Value) -
+@@ -1751,12 +1749,8 @@ pub async fn this_mac(app: AppHandle, webview: tauri::Webview, request: Value) -
              let others: Vec<_> = crate::workspaces::list(&app).into_iter().filter(|s| s.server != origin).collect();
              return Ok(json!({ "servers": others }));
          }
@@ -112,7 +112,7 @@ index e3eafe0..f1caea1 100644
          Some("openWorkspace") => {
              let server = request["server"].as_str().unwrap_or_default();
 diff --git a/apps/desktop/src-tauri/src/menus.rs b/apps/desktop/src-tauri/src/menus.rs
-index 482174e..eb171f7 100644
+index 482174e24c..eb171f7416 100644
 --- a/apps/desktop/src-tauri/src/menus.rs
 +++ b/apps/desktop/src-tauri/src/menus.rs
 @@ -231,7 +231,7 @@ fn build_app_menu(
@@ -125,7 +125,7 @@ index 482174e..eb171f7 100644
          .item(&sep()?)
          .services_with_text(l("services"))
 diff --git a/apps/desktop/src-tauri/src/problem_report.rs b/apps/desktop/src-tauri/src/problem_report.rs
-index 99d047c..ef7bd54 100644
+index 99d047ceff..ef7bd54106 100644
 --- a/apps/desktop/src-tauri/src/problem_report.rs
 +++ b/apps/desktop/src-tauri/src/problem_report.rs
 @@ -7,16 +7,16 @@ use std::time::Duration;
@@ -151,7 +151,7 @@ index 99d047c..ef7bd54 100644
  }
  
 diff --git a/apps/desktop/src-tauri/src/servers.rs b/apps/desktop/src-tauri/src/servers.rs
-index 295b0a7..483a2f6 100644
+index 295b0a765b..483a2f6137 100644
 --- a/apps/desktop/src-tauri/src/servers.rs
 +++ b/apps/desktop/src-tauri/src/servers.rs
 @@ -144,16 +144,12 @@ fn lock(app: &AppHandle) -> std::sync::MutexGuard<'_, ServerFile> {
@@ -233,7 +233,7 @@ index 295b0a7..483a2f6 100644
      let page = app.get_webview(crate::main_window::LABEL);
      let showing = page.as_ref().and_then(|p| p.url().ok()).is_some_and(|u| u.origin().ascii_serialization() == server);
 diff --git a/apps/desktop/src-tauri/src/tailscale.rs b/apps/desktop/src-tauri/src/tailscale.rs
-index 1600a09..00cefe1 100644
+index 1600a09ea4..00cefe1824 100644
 --- a/apps/desktop/src-tauri/src/tailscale.rs
 +++ b/apps/desktop/src-tauri/src/tailscale.rs
 @@ -68,6 +68,9 @@ pub const MAC_APP: &str = "/Applications/Tailscale.app";
@@ -256,7 +256,7 @@ index 1600a09..00cefe1 100644
      tauri::async_runtime::spawn_blocking(move || {
          if page == "app" {
 diff --git a/apps/desktop/src-tauri/src/tray.rs b/apps/desktop/src-tauri/src/tray.rs
-index 7782a45..6b24f97 100644
+index 7782a450de..6b24f97a8d 100644
 --- a/apps/desktop/src-tauri/src/tray.rs
 +++ b/apps/desktop/src-tauri/src/tray.rs
 @@ -122,7 +122,7 @@ fn menu(app: &AppHandle, agents: bool) -> tauri::Result<tauri::menu::Menu<tauri:
@@ -269,7 +269,7 @@ index 7782a45..6b24f97 100644
      if agents {
          let pause = SubmenuBuilder::new(app, l("trayPause"))
 diff --git a/apps/desktop/src/control/pair.ts b/apps/desktop/src/control/pair.ts
-index 7d66a55..906cbb4 100644
+index 4517e8f58e..30607a0bc8 100644
 --- a/apps/desktop/src/control/pair.ts
 +++ b/apps/desktop/src/control/pair.ts
 @@ -33,9 +33,10 @@ export const PAIR_OFFERED_PREF = "pairOffered";
@@ -286,7 +286,7 @@ index 7d66a55..906cbb4 100644
    const query = PAIR_LINK.exec(raw.trim())?.[1];
    if (query === undefined) return null;
 diff --git a/apps/desktop/src/layer/settings/AppSettings.tsx b/apps/desktop/src/layer/settings/AppSettings.tsx
-index f78dffa..980b2df 100644
+index fa1075877b..700b27a80f 100644
 --- a/apps/desktop/src/layer/settings/AppSettings.tsx
 +++ b/apps/desktop/src/layer/settings/AppSettings.tsx
 @@ -19,7 +19,6 @@ import { hintFor } from "../../ui/settings";
@@ -297,7 +297,7 @@ index f78dffa..980b2df 100644
  import type { SettingsContext } from "./Settings";
  import { About, Updates } from "./Updates";
  
-@@ -247,9 +246,7 @@ export function AppSettings({ ctx }: { ctx: SettingsContext }) {
+@@ -248,9 +247,7 @@ export function AppSettings({ ctx }: { ctx: SettingsContext }) {
  
        {local.run && <HereChoices />}
  

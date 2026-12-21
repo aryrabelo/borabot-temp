@@ -100,14 +100,14 @@ export const TRECHOS_ROSTOS = [
   {
     id: 'rosto-do-agente',
     fonte: 'packages/ui/src/components/Avatar.tsx (Avatar: o <span> com data-kind, data-state, data-accessory)',
-    padrao: /(([\w$]+)=([\w$]+)&&([\w$]+)\?\.accessory&&\4\.accessory!==`none`\?\4\.accessory:void 0,[\s\S]{0,600}?\(0,([\w$]+)\.jsx\)\([\w$]+,\{appearance:\4,state:[\w$]+,expression:[\w$]+,name:([\w$]+),[\s\S]{0,1500}?\(0,\5\.jsxs\)\(`span`,\{className:[\w$]+,\.\.\.[\w$]+,"data-kind":[\w$]+,"data-state":[\w$]+,"data-speaking":[\w$]+,"data-accessory":\2,)(?="data-eyes":)/g,
+    padrao: /(([\w$]+)=([\w$]+)&&([\w$]+)\?\.accessory&&\4\.accessory!==`none`\?\4\.accessory:void 0,[\s\S]{0,600}?([\w$]+)\.jsx\([\w$]+,\{appearance:\4,state:[\w$]+,expression:[\w$]+,name:([\w$]+),[\s\S]{0,1500}?\5\.jsxs\(`span`,\{className:[\w$]+,\.\.\.[\w$]+,"data-kind":[\w$]+,"data-state":[\w$]+,"data-speaking":[\w$]+,"data-accessory":\2,)(?="data-eyes":)/g,
     troca: (_, antes, _acessorio, agente, aparencia, _jsx, nome) => `${antes}"data-rosto":${agente}&&!document.documentElement.hasAttribute(\`data-host\`)?${funcaoRosto()}(${nome},${aparencia}?.accessory):void 0,`,
   },
   {
     id: 'retrato-da-pessoa',
     fonte: 'packages/ui/src/components/Avatar.tsx (Avatar: PersonPortrait, a foto ou as iniciais)',
-    padrao: /([\w$]+)\?\(0,([\w$]+)\.jsx\)\(([\w$]+),\{recipe:\1\}\):([\w$]+)\?\(0,\2\.jsx\)\(`img`,\{src:\4,(alt:``,loading:`lazy`,decoding:`async`)\}\):\(0,\2\.jsx\)\(`span`,\{className:`ac-avatar__initials`,children:(([\w$]+)\?[\w$]+\(([\w$]+)\):\8)\}\)/g,
-    troca: (_, retrato, jsx, portrait, foto, imagem, iniciais) => `${retrato}&&document.documentElement.hasAttribute(\`data-host\`)?(0,${jsx}.jsx)(${portrait},{recipe:${retrato}}):${foto}&&!${retrato}?(0,${jsx}.jsx)(\`img\`,{src:${foto},${imagem}}):(0,${jsx}.jsx)(\`span\`,{className:\`ac-avatar__initials\`,children:${iniciais}})`,
+    padrao: /([\w$]+)\?([\w$]+)\.jsx\(([\w$]+),\{recipe:\1\}\):([\w$]+)\?\2\.jsx\(`img`,\{src:\4,(alt:``,loading:`lazy`,decoding:`async`)\}\):\2\.jsx\(`span`,\{className:`ac-avatar__initials`,children:(([\w$]+)\?[\w$]+\(([\w$]+)\):\8)\}\)/g,
+    troca: (_, retrato, jsx, portrait, foto, imagem, iniciais) => `${retrato}&&document.documentElement.hasAttribute(\`data-host\`)?${jsx}.jsx(${portrait},{recipe:${retrato}}):${foto}&&!${retrato}?${jsx}.jsx(\`img\`,{src:${foto},${imagem}}):${jsx}.jsx(\`span\`,{className:\`ac-avatar__initials\`,children:${iniciais}})`,
   },
   {
     // W14 e W31: o computador (Mac, Windows, Linux) vira a arte lisa de rostos/, num <img> com a classe, os data-* e o
@@ -117,11 +117,11 @@ export const TRECHOS_ROSTOS = [
     id: 'computador-liso',
     fonte: 'packages/ui/src/components/Computer.tsx (ComputerPortrait: o <canvas class="ac-computer">)',
     arquivo: /^assets\/Computer-[\w-]{8}\.js$/,
-    padrao: /\(0,([\w$]+)\.jsx\)\(`canvas`,\{ref:[\w$]+,className:([\w$]+)\(`ac-computer`,([\w$]+)\),width:[\w$]+,height:48,style:\{width:[\w$]+\*([\w$]+)\/48,height:\4,imageRendering:`pixelated`,"--art-top":`\$\{[^`]*`,"--art-bottom":`\$\{[^`]*`\},"data-kind":([\w$]+),"data-state":([\w$]+),role:([\w$]+)\?`img`:void 0,"aria-label":\7,"aria-hidden":!\7\|\|void 0\}\)/g,
+    padrao: /([\w$]+)\.jsx\(`canvas`,\{ref:[\w$]+,className:([\w$]+)\(`ac-computer`,([\w$]+)\),width:[\w$]+,height:48,style:\{width:[\w$]+\*([\w$]+)\/48,height:\4,imageRendering:`pixelated`,"--art-top":`\$\{[^`]*`,"--art-bottom":`\$\{[^`]*`\},"data-kind":([\w$]+),"data-state":([\w$]+),role:([\w$]+)\?`img`:void 0,"aria-label":\7,"aria-hidden":!\7\|\|void 0\}\)/g,
     troca: (original, jsx, cx, classe, tamanho, tipo, estado, rotulo) => {
       const proporcao = JSON.stringify(COMPUTADORES);
       const arquivo = `\`/${DIR_ROSTOS}/computador-\${${tipo}}-\${${estado}===\`online\`||${estado}===\`paused\`?${estado}:\`offline\`}.png\``;
-      return `(!document.documentElement.hasAttribute(\`data-host\`)&&Object.hasOwn(${proporcao},${tipo})?(0,${jsx}.jsx)(\`img\`,{src:${arquivo},alt:${rotulo}??\`\`,className:${cx}(\`ac-computer\`,${classe}),style:{width:Math.round(${tamanho}*${proporcao}[${tipo}]),height:${tamanho},"--art-top":\`0px\`,"--art-bottom":\`0px\`},"data-kind":${tipo},"data-state":${estado},role:${rotulo}?\`img\`:void 0,"aria-label":${rotulo},"aria-hidden":!${rotulo}||void 0}):${original})`;
+      return `(!document.documentElement.hasAttribute(\`data-host\`)&&Object.hasOwn(${proporcao},${tipo})?${jsx}.jsx(\`img\`,{src:${arquivo},alt:${rotulo}??\`\`,className:${cx}(\`ac-computer\`,${classe}),style:{width:Math.round(${tamanho}*${proporcao}[${tipo}]),height:${tamanho},"--art-top":\`0px\`,"--art-bottom":\`0px\`},"data-kind":${tipo},"data-state":${estado},role:${rotulo}?\`img\`:void 0,"aria-label":${rotulo},"aria-hidden":!${rotulo}||void 0}):${original})`;
     },
   },
   {
@@ -132,7 +132,7 @@ export const TRECHOS_ROSTOS = [
     id: 'icone-agente-rosto',
     fonte: 'apps/web/src/lib/agent-app-icon.ts (scene: o céu, depois drawAgent; desde a v0.1.31 no chunk workspace)',
     arquivo: /^assets\/workspace-[\w-]{8}\.js$/,
-    padrao: /(async function [\w$]+\(([\w$]+),([\w$]+)\)\{let ([\w$]+)=[\w$]+\(\2\),([\w$]+)=\4\.getContext\(`2d`\);if\(!\5\)return \4;\5\.imageSmoothingEnabled=!1;let [\w$]+=await [\w$]+\(\);[^;]*;)(?=let [\w$]+=\2\/1024,[\w$]+=\3\.accessory&&)/g,
+    padrao: /(async function [\w$]+\(([\w$]+),([\w$]+)\)\{let ([\w$]+)=[\w$]+\(\2\),([\w$]+)=\4\.getContext\(`2d`\);if\(!\5\)return \4;\5\.imageSmoothingEnabled=!1;let [\w$]+=await\([\w$]+\?\?=new Promise\([\w$]+=>\{let [\w$]+=new Image;[^;]*\}\)\);[^;]*;)(?=let [\w$]+=\2\/1024,[\w$]+=\3\.accessory&&)/g,
     troca: (_, inicio, lado, aparencia, quadro, g) => {
       const rosto = `${funcaoRosto()}(${aparencia}.name,${aparencia}.accessory)`;
       return `${inicio}if(!document.documentElement.hasAttribute(\`data-host\`)){let $rosto=await new Promise($ok=>{let $img=new Image;$img.onload=()=>$ok($img),$img.onerror=()=>$ok(null),$img.src=\`/${DIR_ROSTOS}/\${${rosto}}-recorte.png\`});return $rosto&&(${g}.imageSmoothingEnabled=!0,${g}.drawImage($rosto,${lado}*15/160,${lado}*30/160,${lado}*130/160,${lado}*130/160)),${quadro}}`;
@@ -159,7 +159,7 @@ export const TRECHOS_ROSTOS = [
     id: 'icone-agente-nome-figura',
     fonte: 'apps/web/src/components/AppIconPicker.tsx (AgentIconPicture: agentIconPicture(look))',
     arquivo: /^assets\/AppIconPicker-[\w-]{8}\.js$/,
-    padrao: /(function [\w$]+\(([\w$]+)\)\{let [\w$]+=\(0,[\w$]+\.c\)\(\d+\),\{look:([\w$]+),className:([\w$]+)\}=\2,)([\s\S]{0,300}?)([\w$]+)\(\3\)\.then\(/g,
+    padrao: /(function [\w$]+\(([\w$]+)\)\{let [\w$]+=[\w$]+\.c\(\d+\),\{look:([\w$]+),className:([\w$]+)\}=\2,)([\s\S]{0,300}?)([\w$]+)\(\3\)\.then\(/g,
     troca: (_, inicio, _props, aparencia, classe, meio, desenhar) => `${inicio.replace(`{look:${aparencia},className:${classe}}`, () => `{look:${aparencia},className:${classe},name:$nome}`)}${meio}${desenhar}(${comNome(aparencia, '$nome')}).then(`,
   },
   {
@@ -167,7 +167,7 @@ export const TRECHOS_ROSTOS = [
     id: 'icone-agente-nome-linha',
     fonte: 'apps/web/src/components/AppIconPicker.tsx (AppIconPicture: <AgentIconPicture look={pick.agent.look}>)',
     arquivo: /^assets\/AppIconPicker-[\w-]{8}\.js$/,
-    padrao: /(\(0,[\w$]+\.jsx\)\([\w$]+,\{look:([\w$]+)\.agent\.look),(className:[\w$]+\}\))/g,
+    padrao: /([\w$]+\.jsx\([\w$]+,\{look:([\w$]+)\.agent\.look),(className:[\w$]+\}\))/g,
     troca: (_, antes, escolha, depois) => `${antes},name:${escolha}.agent.name,${depois}`,
   },
   {
@@ -175,7 +175,7 @@ export const TRECHOS_ROSTOS = [
     id: 'icone-agente-nome-seletor',
     fonte: 'apps/web/src/components/AppIconPicker.tsx (AppIconDialog: <AgentIconPicture look={look}> de cada agente)',
     arquivo: /^assets\/AppIconPicker-[\w-]{8}\.js$/,
-    padrao: /(\(0,([\w$]+)\.jsx\)\([\w$]+,\{look:[\w$]+)(\}\),\(0,\2\.jsx\)\(`span`,\{className:`app-icons__agent-name`,children:([\w$]+)\.name\}\))/g,
+    padrao: /(([\w$]+)\.jsx\([\w$]+,\{look:[\w$]+)(\}\),\2\.jsx\(`span`,\{className:`app-icons__agent-name`,children:([\w$]+)\.name\}\))/g,
     troca: (_, antes, _jsx, depois, agente) => `${antes},name:${agente}.name${depois}`,
   },
   {
@@ -185,8 +185,8 @@ export const TRECHOS_ROSTOS = [
     id: 'autonomia-rosto',
     fonte: 'apps/web/src/components/missions/MissionSettings.tsx (Autonomia: leading <AutonomyPixels kind color eyes alive>)',
     arquivo: /^assets\/ChannelPage-[\w-]{8}\.js$/,
-    padrao: /([\w$]+=[\w$]+=>[\w$]+===`agent`\?([\w$]+):[\w$]+\([\w$]+===`codex`\?[\s\S]{0,3000}?leading:)(\(0,([\w$]+)\.jsx\)\([\w$]+,\{kind:([\w$]+),color:([\w$]+)\?\.color,eyes:\6\?\.eyes,alive:(\5===[\w$]+)\}\))/g,
-    troca: (_, antes, nome, original, jsx, modo, aparencia, vivo) => `${antes}document.documentElement.hasAttribute(\`data-host\`)?${original}:(0,${jsx}.jsx)(\`span\`,{className:\`ac-autonomy\`,"data-kind":${modo},"data-alive":${vivo}||void 0,"data-rosto":${funcaoRosto()}(${nome},${aparencia}?.accessory),style:{width:44,height:44},"aria-hidden":\`true\`})`,
+    padrao: /([\w$]+=[\w$]+=>[\w$]+===`agent`\?([\w$]+):[\w$]+\([\w$]+===`codex`\?[\s\S]{0,3000}?leading:)(([\w$]+)\.jsx\([\w$]+,\{kind:([\w$]+),color:([\w$]+)\?\.color,eyes:\6\?\.eyes,alive:(\5===[\w$]+)\}\))/g,
+    troca: (_, antes, nome, original, jsx, modo, aparencia, vivo) => `${antes}document.documentElement.hasAttribute(\`data-host\`)?${original}:${jsx}.jsx(\`span\`,{className:\`ac-autonomy\`,"data-kind":${modo},"data-alive":${vivo}||void 0,"data-rosto":${funcaoRosto()}(${nome},${aparencia}?.accessory),style:{width:44,height:44},"aria-hidden":\`true\`})`,
   },
   {
     // W9: a figurinha do agente (AgentSticker) volta como o rosto de feltro, redonda e com o anel roxo (rostos.css): um
@@ -196,8 +196,8 @@ export const TRECHOS_ROSTOS = [
     id: 'figurinha-rosto',
     fonte: 'packages/ui/src/components/AgentSticker.tsx (AgentSticker: o <canvas class="ac-sticker">; chunk próprio desde a v0.1.31)',
     arquivo: /^assets\/AgentSticker-[\w-]{8}\.js$/,
-    padrao: /(function [\w$]+\(\{appearance:([\w$]+),mood:[\w$]+,playFor:[\w$]+,size:[\w$]+=120,[\s\S]{0,1200}?)\(0,([\w$]+)\.jsx\)\(`canvas`,\{ref:([\w$]+),className:([\w$]+)\(`ac-sticker`,([\w$]+)\),style:\{width:([\w$]+),height:\7\},"data-mood":([\w$]+),role:([\w$]+)\?`img`:void 0,"aria-label":\9,"aria-hidden":!\9\|\|void 0\}\)/g,
-    troca: (_, antes, aparencia, jsx, ref, cx, classe, lado, humor, rotulo) => `${antes}(($rosto=>(0,${jsx}.jsx)($rosto?\`span\`:\`canvas\`,{ref:$rosto?void 0:${ref},className:${cx}(\`ac-sticker\`,${classe}),style:$rosto?{width:${lado},height:${lado},"--bora-rosto-anel":${lado}<64?\`1.5px\`:\`3px\`}:{width:${lado},height:${lado}},"data-mood":${humor},"data-rosto":$rosto,role:${rotulo}?\`img\`:void 0,"aria-label":${rotulo},"aria-hidden":!${rotulo}||void 0}))(${rostoForaDoHost(`${aparencia}?.name`, `${aparencia}?.accessory`)}))`,
+    padrao: /(function [\w$]+\(\{appearance:([\w$]+),mood:[\w$]+,playFor:[\w$]+,size:[\w$]+=120,[\s\S]{0,1200}?)([\w$]+)\.jsx\(`canvas`,\{ref:([\w$]+),className:([\w$]+)\(`ac-sticker`,([\w$]+)\),style:\{width:([\w$]+),height:\7\},"data-mood":([\w$]+),role:([\w$]+)\?`img`:void 0,"aria-label":\9,"aria-hidden":!\9\|\|void 0\}\)/g,
+    troca: (_, antes, aparencia, jsx, ref, cx, classe, lado, humor, rotulo) => `${antes}(($rosto=>${jsx}.jsx($rosto?\`span\`:\`canvas\`,{ref:$rosto?void 0:${ref},className:${cx}(\`ac-sticker\`,${classe}),style:$rosto?{width:${lado},height:${lado},"--bora-rosto-anel":${lado}<64?\`1.5px\`:\`3px\`}:{width:${lado},height:${lado}},"data-mood":${humor},"data-rosto":$rosto,role:${rotulo}?\`img\`:void 0,"aria-label":${rotulo},"aria-hidden":!${rotulo}||void 0}))(${rostoForaDoHost(`${aparencia}?.name`, `${aparencia}?.accessory`)}))`,
   },
   {
     // O nome do agente na aparência de cada figurinha mandada: no chat (ChatMedia)...
@@ -220,7 +220,7 @@ export const TRECHOS_ROSTOS = [
     id: 'figurinha-nome-boas-vindas',
     fonte: 'apps/web/src/components/RightHandIntro.tsx (<AgentSticker appearance={lookOf(agent)} mood="wave">)',
     arquivo: /^assets\/DmPage-[\w-]{8}\.js$/,
-    padrao: /(\(0,[\w$]+\.jsx\)\([\w$]+,\{appearance:)([\w$]+\(([\w$]+)\))(,mood:`wave`,playFor:[\d.]+,size:120,className:`ac-msg-media`\}\))/g,
+    padrao: /([\w$]+\.jsx\([\w$]+,\{appearance:)([\w$]+\(([\w$]+)\))(,mood:`wave`,playFor:[\d.]+,size:120,className:`ac-msg-media`\}\))/g,
     troca: (_, antes, aparencia, agente, depois) => `${antes}${comNome(aparencia, `${agente}?.name`)}${depois}`,
   },
   {
@@ -228,7 +228,7 @@ export const TRECHOS_ROSTOS = [
     id: 'figurinha-nome-entrada',
     fonte: 'apps/web/src/components/ChatNotices.tsx (<AgentSticker appearance={lookOf(agent)} mood="wave" size={JOIN_FACE}>)',
     arquivo: /^assets\/ChannelPage-[\w-]{8}\.js$/,
-    padrao: /(\(0,[\w$]+\.jsx\)\([\w$]+,\{appearance:)([\w$]+\(([\w$]+)\))(,mood:`wave`,playFor:[\w$]+,size:[\w$]+\}\))/g,
+    padrao: /([\w$]+\.jsx\([\w$]+,\{appearance:)([\w$]+\(([\w$]+)\))(,mood:`wave`,playFor:[\w$]+,size:[\w$]+\}\))/g,
     troca: (_, antes, aparencia, agente, depois) => `${antes}${comNome(aparencia, `${agente}.name`)}${depois}`,
   },
 ];

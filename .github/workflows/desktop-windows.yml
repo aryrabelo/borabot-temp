@@ -387,6 +387,60 @@ jobs:
           if ($env_ -match '"server_name"') { Falha "o envelope traz o hostname" }
           "ok: 'Sem acesso' por 20 s vira 'cover unreachable: refused' no receptor"
 
+      # O patch 0005 (webview2.rs): (e) com WEBVIEW2_BROWSER_EXECUTABLE_FOLDER numa pasta vazia o Windows diz que não há
+      # runtime; o app responde "Não" sozinho (BORABOT_WEBVIEW2_RESPOSTA=nao, no lugar do clique), sai com 0 e não com
+      # 0xC0000409, e o receptor recebe "webview2 missing" (nível error, que o envelope não escreve por ser o padrão).
+      - name: Smoke do instalador (WebView2 ausente vira caixa e relatório)
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Falha($msg) { Write-Output "::error::$msg"; exit 1 }
+          function Parar { Get-Process agentes-*, agent-* -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3 }
+          $exe = "$env:LOCALAPPDATA\Bora.Bot\agentes-desktop.exe"
+          if (-not (Test-Path $exe)) { Falha "o app não está instalado em $exe" }
+          $receptor = "$env:RUNNER_TEMP\receptor.py"
+          @'
+          import http.server, sys
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_POST(self):
+                  body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+                  open(sys.argv[2], 'ab').write(self.path.encode() + b'\n' + body + b'\n')
+                  self.send_response(200); self.end_headers(); self.wfile.write(b'{}')
+              def log_message(self, *a): pass
+          http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
+          '@ | Set-Content $receptor
+
+          "### (e) WebView2 ausente"
+          $vazia = "$env:RUNNER_TEMP\webview2-vazio"
+          New-Item $vazia -ItemType Directory -Force | Out-Null
+          $recebido = "$env:RUNNER_TEMP\envelopes-webview2.txt"
+          $srv = Start-Process python -ArgumentList '-I', $receptor, '18787', $recebido -PassThru
+          Start-Sleep 2
+          $env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER = $vazia
+          $env:BORABOT_WEBVIEW2_RESPOSTA = 'nao'
+          $env:BORABOT_CRASH_SEM_CAIXA = '1'
+          $env:BORABOT_SENTRY_DSN = 'http://chave@127.0.0.1:18787/1'
+          $p = Start-Process $exe -PassThru
+          if (-not $p.WaitForExit(30000)) { Parar; Stop-Process -Id $srv.Id -Force; Falha "sem WebView2 o app não saiu em 30 s (caixa aberta?)" }
+          Remove-Item Env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER, Env:BORABOT_WEBVIEW2_RESPOSTA, Env:BORABOT_CRASH_SEM_CAIXA, Env:BORABOT_SENTRY_DSN
+          Stop-Process -Id $srv.Id -Force
+          $codigo = '{0:X8}' -f $p.ExitCode
+          "exit 0x$codigo"
+          "--- window.log"; Get-Content "$env:LOCALAPPDATA\bot.bora.desktop\logs\window.log" -Tail 3 -ErrorAction SilentlyContinue
+          if ($codigo -eq 'C0000409') { Falha "sem WebView2 o app deu crash (0xC0000409): a checagem não pegou a ausência" }
+          if ($codigo -ne '00000000') { Falha "exit 0x$codigo, esperado 0" }
+          if (-not (Test-Path $recebido)) { Falha "o receptor não recebeu envelope" }
+          $env_ = Get-Content $recebido -Raw
+          "--- recebido"; [regex]::Matches($env_, '"(message|level|compat_layer|release)":"[^"]*"') | ForEach-Object { $_.Value }
+          if ($env_ -notmatch 'webview2 missing') { Falha "o envelope não traz 'webview2 missing'" }
+          # O sentry-rust omite o level quando é error (o padrão do Event: skip_serializing_if Level::is_error).
+          if ($env_ -match '"level":"[a-z]+"') { Falha "o envelope não é de nível error: $($Matches[0])" }
+          if ($env_ -notmatch '"compat_layer":"none"') { Falha "o envelope não traz compat_layer=none" }
+          if ($env_ -match [regex]::Escape($env:USERNAME)) { Falha "o envelope traz o nome do usuário" }
+          if ($env_ -match '"server_name"') { Falha "o envelope traz o hostname" }
+          "ok: sem WebView2 o app sai com 0, sem crash, e 'webview2 missing' chega ao receptor"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bora-bot-windows-${{ matrix.arch }}

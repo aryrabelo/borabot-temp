@@ -1,0 +1,197 @@
+diff --git a/apps/desktop/src-tauri/Cargo.toml b/apps/desktop/src-tauri/Cargo.toml
+index 5b40171..06a4bfb 100644
+--- a/apps/desktop/src-tauri/Cargo.toml
++++ b/apps/desktop/src-tauri/Cargo.toml
+@@ -74,6 +74,7 @@ windows = { version = "0.62", features = [
+     "Win32_System_StationsAndDesktops",
+     "Win32_System_SystemInformation",
+     "Win32_UI_Input_KeyboardAndMouse",
++    "Win32_UI_Shell",
+     "Win32_UI_WindowsAndMessaging",
+ ] }
+ 
+diff --git a/apps/desktop/src-tauri/src/crash.rs b/apps/desktop/src-tauri/src/crash.rs
+index 61137f4..74add7e 100644
+--- a/apps/desktop/src-tauri/src/crash.rs
++++ b/apps/desktop/src-tauri/src/crash.rs
+@@ -107,7 +107,8 @@ pub fn install() {
+             }
+         }
+         if std::env::var_os(NO_BOX_VAR).is_none() {
+-            show_box(&box_text(&message, code.as_deref(), dir.as_ref(), crate::diag::box_hint()));
++            let hint = crate::diag::box_hint().or_else(|| crate::webview2::box_hint(&message));
++            show_box(&box_text(&message, code.as_deref(), dir.as_ref(), hint));
+         }
+     }));
+     if std::env::var_os(TEST_VAR).is_some_and(|v| v == "1") {
+diff --git a/apps/desktop/src-tauri/src/lib.rs b/apps/desktop/src-tauri/src/lib.rs
+index 49b5ca0..38fc680 100644
+--- a/apps/desktop/src-tauri/src/lib.rs
++++ b/apps/desktop/src-tauri/src/lib.rs
+@@ -44,6 +44,7 @@ mod tailscale;
+ mod title_bar;
+ mod tray;
+ mod vitals;
++mod webview2;
+ mod window_state;
+ mod workspaces;
+ 
+@@ -795,6 +796,9 @@ pub fn run() {
+     // (diag.rs), before anything else; then a panic leaves its line, its report and its box from here on (crash.rs).
+     diag::compat_check();
+     crash::install();
++    // Bora.Bot (modificado do agentes.chat): no WebView2 runtime, a box with Microsoft's installer and a clean exit,
++    // before Tauri panics on it (webview2.rs).
++    webview2::check();
+     // The opening's start (vitals.rs).
+     vitals::started();
+     // Before any thread starts: WebKitGTK reads how to draw once.
+diff --git a/apps/desktop/src-tauri/src/webview2.rs b/apps/desktop/src-tauri/src/webview2.rs
+new file mode 100644
+index 0000000..86b91f6
+--- /dev/null
++++ b/apps/desktop/src-tauri/src/webview2.rs
+@@ -0,0 +1,143 @@
++//! Bora.Bot (modificado do agentes.chat): Windows without the WebView2 runtime. The installer only downloads the
++//! bootstrapper (`webviewInstallMode: downloadBootstrapper`); when that runs and installs nothing, the app used to panic
++//! at the first window ("Could not find the webview runtime", crash.rs's generic box). Now `run` asks first, right after
++//! the crash hook: no runtime, a box (Yes/No) offers Microsoft's full installer, a report goes to Sentry as `webview2
++//! missing` (level error, crash.rs's scope, tags and scrubbing) and the app leaves with code 0, no panic. If the check
++//! passes and Tauri still can't find the runtime, crash.rs's box carries the same advice (`box_hint`).
++//!
++//! `BORABOT_WEBVIEW2_RESPOSTA=nao` (or `sim`) answers the box without showing it (CI); `sim` still opens the page.
++//! Elsewhere than Windows, nothing.
++#![cfg_attr(not(target_os = "windows"), allow(dead_code))]
++
++/// Answers the box without showing it: `sim` or `nao`.
++const ANSWER_VAR: &str = "BORABOT_WEBVIEW2_RESPOSTA";
++/// The report's title.
++pub const TITLE: &str = "webview2 missing";
++/// Microsoft's Evergreen Standalone installers (fwlink), by architecture.
++const INSTALLER_X64: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124701";
++const INSTALLER_ARM64: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2099616";
++/// What Tauri's panic says when the runtime isn't there.
++const TAURI_MISSING: &str = "Could not find the webview runtime";
++
++const BOX_TEXT: &str = "O Bora.Bot precisa do WebView2 da Microsoft, que não está instalado neste computador.\n\n\
++     Quer abrir a página para baixar o instalador? Depois de instalar, abra o Bora.Bot de novo.";
++const HINT: &str = "Falta o WebView2 da Microsoft neste computador. Baixe o instalador em \
++     https://go.microsoft.com/fwlink/p/?LinkId=2124701 e abra o Bora.Bot de novo.";
++
++/// The runtime is missing: no version, or an empty one.
++pub fn missing(version: Option<&str>) -> bool {
++    version.is_none_or(|v| v.trim().is_empty())
++}
++
++/// The full installer for this architecture.
++fn installer(arm64: bool) -> &'static str {
++    if arm64 { INSTALLER_ARM64 } else { INSTALLER_X64 }
++}
++
++/// The box's answer given in the environment: `Some(true)` for `sim`, `Some(false)` for `nao`, `None` to ask.
++fn preset(value: Option<&str>) -> Option<bool> {
++    match value?.trim().to_ascii_lowercase().as_str() {
++        "sim" => Some(true),
++        "nao" | "não" => Some(false),
++        _ => None,
++    }
++}
++
++/// crash.rs's line for Tauri's own "Could not find the webview runtime".
++pub fn box_hint(message: &str) -> Option<&'static str> {
++    message.contains(TAURI_MISSING).then_some(HINT)
++}
++
++/// Right after `crash::install`: without the runtime, the box, the report and the exit (code 0).
++pub fn check() {
++    #[cfg(target_os = "windows")]
++    if missing(tauri::webview_version().ok().as_deref()) {
++        report();
++        let open = preset(std::env::var(ANSWER_VAR).ok().as_deref()).unwrap_or_else(ask);
++        if open {
++            open_page(installer(cfg!(target_arch = "aarch64")));
++        }
++        std::process::exit(0);
++    }
++}
++
++/// The report, sent before the box (the person may leave it open): a no-op without crash.rs's Sentry.
++#[cfg(target_os = "windows")]
++fn report() {
++    sentry::capture_message(TITLE, sentry::Level::Error);
++    if let Some(client) = sentry::Hub::current().client() {
++        client.flush(Some(std::time::Duration::from_secs(2)));
++    }
++}
++
++#[cfg(target_os = "windows")]
++fn wide(s: &str) -> Vec<u16> {
++    s.encode_utf16().chain(Some(0)).collect()
++}
++
++/// Yes: open the page.
++#[cfg(target_os = "windows")]
++fn ask() -> bool {
++    use windows::core::PCWSTR;
++    use windows::Win32::UI::WindowsAndMessaging::{
++        MessageBoxW, IDYES, MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
++    };
++    let (text, title) = (wide(BOX_TEXT), wide("Bora.Bot"));
++    let answer = unsafe {
++        MessageBoxW(None, PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), MB_YESNO | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND)
++    };
++    answer == IDYES
++}
++
++#[cfg(target_os = "windows")]
++fn open_page(url: &str) {
++    use windows::core::PCWSTR;
++    use windows::Win32::UI::Shell::ShellExecuteW;
++    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
++    let (verb, url) = (wide("open"), wide(url));
++    unsafe {
++        ShellExecuteW(None, PCWSTR(verb.as_ptr()), PCWSTR(url.as_ptr()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn no_version_or_an_empty_one_is_missing() {
++        assert!(missing(None));
++        assert!(missing(Some("")));
++        assert!(missing(Some("  ")));
++        assert!(!missing(Some("131.0.2903.112")));
++    }
++
++    #[test]
++    fn the_installer_follows_the_architecture() {
++        assert_eq!(installer(false), "https://go.microsoft.com/fwlink/p/?LinkId=2124701");
++        assert_eq!(installer(true), "https://go.microsoft.com/fwlink/p/?LinkId=2099616");
++    }
++
++    #[test]
++    fn the_environment_answers_the_box() {
++        assert_eq!(preset(Some("sim")), Some(true));
++        assert_eq!(preset(Some("NAO")), Some(false));
++        assert_eq!(preset(Some("não")), Some(false));
++        assert_eq!(preset(Some("talvez")), None);
++        assert_eq!(preset(None), None);
++    }
++
++    #[test]
++    fn the_box_says_what_is_missing_and_what_to_do() {
++        assert!(BOX_TEXT.starts_with("O Bora.Bot precisa do WebView2 da Microsoft"));
++        assert!(BOX_TEXT.ends_with("Depois de instalar, abra o Bora.Bot de novo."));
++    }
++
++    #[test]
++    fn tauris_panic_gets_the_same_advice() {
++        let panic = "Failed to setup app: runtime error: Could not find the webview runtime, make sure it is installed";
++        assert_eq!(box_hint(panic), Some(HINT));
++        assert!(HINT.contains(INSTALLER_X64));
++        assert_eq!(box_hint("boom"), None);
++    }
++}

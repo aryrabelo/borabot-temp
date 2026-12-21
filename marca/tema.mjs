@@ -67,8 +67,8 @@ export const TRECHOS_TEMA = [
     // marcas do gesto ao lado (cursor de texto, setas da rolagem) continuam em grade.
     id: 'cursor-seta-lisa',
     fonte: 'apps/web/src/components/browser/AgentCursor.tsx (CursorMark: <CursorPixels rows={AGENT_ARROW} className="brw-cur__arrow">)',
-    padrao: /\(0,([\w$]+)\.jsx\)\([\w$]+,\{rows:[\w$]+,className:`brw-cur__arrow`\}\)/g,
-    troca: (_, jsx) => `(0,${jsx}.jsx)(\`svg\`,{className:\`brw-cur__arrow\`,width:10,height:17,viewBox:\`0 0 10 17\`,role:\`presentation\`,children:(0,${jsx}.jsx)(\`path\`,{className:\`brw-cur__body\`,d:\`${SETA_LISA}\`,style:{stroke:\`var(--site-paper)\`,strokeWidth:1,strokeLinejoin:\`round\`}})})`,
+    padrao: /([\w$]+)\.jsx\([\w$]+,\{rows:[\w$]+,className:`brw-cur__arrow`\}\)/g,
+    troca: (_, jsx) => `${jsx}.jsx(\`svg\`,{className:\`brw-cur__arrow\`,width:10,height:17,viewBox:\`0 0 10 17\`,role:\`presentation\`,children:${jsx}.jsx(\`path\`,{className:\`brw-cur__body\`,d:\`${SETA_LISA}\`,style:{stroke:\`var(--site-paper)\`,strokeWidth:1,strokeLinejoin:\`round\`}})})`,
   },
   {
     id: 'foto-sem-retrato-pixel',
@@ -82,8 +82,8 @@ export const TRECHOS_TEMA = [
     id: 'revisao-sapo',
     fonte: 'packages/ui/src/components/ToolPixels.tsx (HappyAgent: <canvas class="ac-toolpx-agent">)',
     arquivo: /^assets\/ConnectFlow-[\w-]{8}\.js$/,
-    padrao: /(([\w$]+)=[\w$]+\(`ac-toolpx-agent`,[\w$]+\)[\s\S]{0,120}?)\(0,([\w$]+)\.jsx\)\(`canvas`,\{ref:([\w$]+),className:\2,width:([\w$]+),height:\5\}\)/g,
-    troca: (_, antes, classe, jsx, ref, lado) => `${antes}(document.documentElement.hasAttribute(\`data-host\`)?(0,${jsx}.jsx)(\`canvas\`,{ref:${ref},className:${classe},width:${lado},height:${lado}}):(0,${jsx}.jsx)(\`img\`,{ref:${ref},className:${classe},src:\`/favicon.svg\`,alt:\`\`,width:${lado},height:${lado}}))`,
+    padrao: /(([\w$]+)=[\w$]+\(`ac-toolpx-agent`,[\w$]+\)[\s\S]{0,120}?)([\w$]+)\.jsx\(`canvas`,\{ref:([\w$]+),className:\2,width:([\w$]+),height:\5\}\)/g,
+    troca: (_, antes, classe, jsx, ref, lado) => `${antes}(document.documentElement.hasAttribute(\`data-host\`)?${jsx}.jsx(\`canvas\`,{ref:${ref},className:${classe},width:${lado},height:${lado}}):${jsx}.jsx(\`img\`,{ref:${ref},className:${classe},src:\`/favicon.svg\`,alt:\`\`,width:${lado},height:${lado}}))`,
   },
   {
     // ...e os blocos de nível (a barra de proporção, os quadradinhos de cada assunto e a legenda) ficam numa cor lisa, o
