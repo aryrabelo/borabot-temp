@@ -43,7 +43,10 @@ export const HOST_MAGPIE = 'magpie-bora.<tailnet>.ts.net';
 // 2026-12-14). O nome público resolve para o IP tailnet do m5; a política da tailnet só deixa o servidor alcançar o m5
 // nas portas 8444 e 18787, e o servidor da loja exige X-Api-Key.
 export const HOST_LOJA = 'loja.ts.bora.bot';
-export const HOSTS_PERMITIDOS = [HOST_MAGPIE, HOST_LOJA];
+// O cérebro dos agentes fechados da loja (decisão do Ary, 2026-12-21): o serviço cerebro-qualifica da stack, só na rede
+// interna. O alias tem ponto porque a config recusa um nome sem ponto (HOST_LABELS, schema.ts da v0.1.33).
+export const HOST_CEREBRO = 'qualifica.cerebro.internal';
+export const HOSTS_PERMITIDOS = [HOST_MAGPIE, HOST_LOJA, HOST_CEREBRO];
 const EXTRA_HOSTS = [`${HOST_MAGPIE}:\${MAGPIE_BORA_IP:?}`, `${HOST_LOJA}:100.88.227.102`];
 const REDE_ABERTA = ['OUTBOUND_ALLOW_CIDRS', 'HOST_COMPUTER_TOKEN'];
 // app.bora.bot atrás do proxy da Cloudflare (2026-12-20): as faixas de https://api.cloudflare.com/client/v4/ips, na
@@ -137,7 +140,7 @@ export function conferirEnv(texto) {
   if (smtp !== SMTP_URL) falhas.push(`SMTP_URL=${smtp ?? '(falta)'}, esperado ${SMTP_URL} (o token vem do .env; sem ela o e-mail só vai para o log)`);
   const permitidos = valores.get('OUTBOUND_ALLOW_HOSTS');
   const lista = HOSTS_PERMITIDOS.join(',');
-  if (permitidos === undefined) falhas.push(`falta OUTBOUND_ALLOW_HOSTS=${lista} (a Magpie dos workspaces do Ary e a loja do m5)`);
+  if (permitidos === undefined) falhas.push(`falta OUTBOUND_ALLOW_HOSTS=${lista} (a Magpie dos workspaces do Ary, a loja do m5 e o cérebro da loja)`);
   else if (permitidos !== lista) falhas.push(`OUTBOUND_ALLOW_HOSTS=${permitidos}, esperado só ${lista} (a lista libera cada nome em qualquer porta)`);
   for (const nome of REDE_ABERTA) if (valores.has(nome)) falhas.push(`${nome} abre a rede do servidor a qualquer workspace; tire do yaml`);
   const proxies = valores.get('TRUSTED_PROXIES');

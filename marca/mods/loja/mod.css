@@ -1,0 +1,8 @@
+/* Mod loja: o item "Loja Bora" da barra lateral (marca/mods/loja/mod.js). Fora do trilho recolhido. */
+.sidebar[data-rail='true'] .bora-loja {
+  display: none;
+}
+.sidebar .sidebar__item.bora-loja {
+  text-decoration: none;
+  color: inherit;
+}

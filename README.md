@@ -13,7 +13,7 @@ O Bora.Bot é o código do upstream numa tag, sem recompilar o servidor, mais as
 | Parte | Base no upstream | Mudança |
 |---|---|---|
 | Servidor e web (`app.bora.bot`) | tag `v0.1.33`, commit `651dc919b4a513dda836518348c8ac32990b7924`; imagem `ghcr.io/agentes-chat/agentes:0.1.33@sha256:d463a23ca6df4e830d29c9e750d75cd7b05928c1ec25d4e0390c4f2fe4bb58e4` | `marca/` |
-| App Bora.Bot 0.4.0 (Mac e Windows) | `apps/desktop` (com `apps/server` e `packages/*`) da tag `v0.1.33`, commit `651dc919b4a513dda836518348c8ac32990b7924` | `desktop/` |
+| App Bora.Bot 0.4.1 (Windows) e 0.4.0 (Mac) | `apps/desktop` (com `apps/server` e `packages/*`) da tag `v0.1.33`, commit `651dc919b4a513dda836518348c8ac32990b7924` | `desktop/` |
 
 ## Marca (servidor e web)
 
@@ -37,7 +37,7 @@ O comentário no início de `marca/marca.mjs` descreve cada troca. `marca/env.mj
 ## App de Mac
 
 ```sh
-BORABOT_DESKTOP_VERSAO=0.4.0 desktop/aplicar.sh v0.1.33   # monta o apps/desktop da tag numa pasta nova, com a marca e os patches
+BORABOT_DESKTOP_VERSAO=0.4.1 desktop/aplicar.sh v0.1.33   # monta o apps/desktop da tag numa pasta nova, com a marca e os patches
 desktop/construir.sh <pasta>        # build universal (Tauri), assinatura, notarização e conferências
 ```
 

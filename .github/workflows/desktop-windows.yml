@@ -105,7 +105,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.arvore.outputs.matriz) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -221,6 +221,12 @@ jobs:
           grep -F '!define MANUFACTURER' <<<"$CODIGO"
           grep -qF 'borabot' <<<"$CODIGO" || falha "o instalador não registra o esquema borabot"
           echo "ok: ${EXES[*]}, servidor $SERVIDOR, updater $URL, .sig da chave $ID_SIG"
+
+      # O patch 0006 (hidden_window.rs): quais erros ganham nova tentativa, os programas reconhecidos pelos módulos e a
+      # caixa que nunca manda desligar nada. Só os testes do módulo: os do upstream esperam o agentes.chat (README, "Falta").
+      - name: Testes do hidden_window.rs
+        working-directory: arvore/apps/desktop/src-tauri
+        run: cargo test --lib hidden_window
 
       # Os nomes de desktopAssets (apps/server/src/routes/desktop.ts): o mesmo .exe é o download e o pacote do updater.
       - name: Nomear o instalador, o checksum e a assinatura
@@ -440,6 +446,106 @@ jobs:
           if ($env_ -match [regex]::Escape($env:USERNAME)) { Falha "o envelope traz o nome do usuário" }
           if ($env_ -match '"server_name"') { Falha "o envelope traz o hostname" }
           "ok: sem WebView2 o app sai com 0, sem crash, e 'webview2 missing' chega ao receptor"
+
+      # O patch 0006 (hidden_window.rs): (f) BORABOT_JANELA_TESTE=primeira faz a primeira criação da popover (escondida)
+      # falhar com 0x80070578, como o WebView2 com o Warsaw ou o Avast no processo; o app tenta de novo com a janela
+      # visível fora da tela, fica vivo 30 s, nenhuma janela dele fica visível fora da tela no fim (a popover escondida),
+      # o window.log tem a linha e o receptor recebe "webview hidden retry: ok" com webview_modules=none. (g) com `todas`
+      # as três tentativas falham: o app sai com 0xC0000409 e o relatório traz o 0x80070578 e a tag.
+      - name: Smoke do instalador (janela escondida recusada vira nova tentativa)
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Falha($msg) { Write-Output "::error::$msg"; exit 1 }
+          function Parar { Get-Process agentes-*, agent-* -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3 }
+          $exe = "$env:LOCALAPPDATA\Bora.Bot\agentes-desktop.exe"
+          if (-not (Test-Path $exe)) { Falha "o app não está instalado em $exe" }
+          $log = "$env:LOCALAPPDATA\bot.bora.desktop\logs\window.log"
+          Add-Type @'
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          public static class Janelas {
+              delegate bool Cada(IntPtr h, IntPtr l);
+              [StructLayout(LayoutKind.Sequential)] struct Ret { public int L, T, R, B; }
+              [DllImport("user32.dll")] static extern bool EnumWindows(Cada cada, IntPtr l);
+              [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+              [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+              [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Ret r);
+              // As janelas visíveis do processo: "x,y larguraxaltura".
+              public static List<string> Visiveis(uint pid) {
+                  var lista = new List<string>();
+                  EnumWindows((h, l) => {
+                      uint p; Ret r;
+                      GetWindowThreadProcessId(h, out p);
+                      if (p == pid && IsWindowVisible(h) && GetWindowRect(h, out r))
+                          lista.Add(r.L + "," + r.T + " " + (r.R - r.L) + "x" + (r.B - r.T));
+                      return true;
+                  }, IntPtr.Zero);
+                  return lista;
+              }
+          }
+          '@
+          $receptor = "$env:RUNNER_TEMP\receptor.py"
+          @'
+          import http.server, sys
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_POST(self):
+                  body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+                  open(sys.argv[2], 'ab').write(self.path.encode() + b'\n' + body + b'\n')
+                  self.send_response(200); self.end_headers(); self.wfile.write(b'{}')
+              def log_message(self, *a): pass
+          http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
+          '@ | Set-Content $receptor
+          $env:BORABOT_SENTRY_DSN = 'http://chave@127.0.0.1:18787/1'
+          $env:BORABOT_CRASH_SEM_CAIXA = '1'
+
+          "### (f) a primeira criação falha com 0x80070578: nova tentativa, vivo 30 s, popover escondida"
+          $recebido = "$env:RUNNER_TEMP\envelopes-janela.txt"
+          $srv = Start-Process python -ArgumentList '-I', $receptor, '18787', $recebido -PassThru
+          Start-Sleep 2
+          $env:BORABOT_JANELA_TESTE = 'primeira'
+          $p = Start-Process $exe -PassThru
+          Start-Sleep 30
+          $p.Refresh()
+          if ($p.HasExited) { Stop-Process -Id $srv.Id -Force; Falha ("com a primeira criação recusada o app morreu antes de 30 s: exit 0x{0:X8}" -f $p.ExitCode) }
+          $visiveis = [Janelas]::Visiveis([uint32]$p.Id)
+          "--- janelas visíveis: $($visiveis -join ' | ')"
+          Parar
+          Stop-Process -Id $srv.Id -Force
+          "--- window.log"; Get-Content $log -Tail 5
+          $fora = $visiveis | Where-Object { [int]($_.Split(',')[0]) -le -16000 }
+          if ($fora) { Falha "janela visível fora da tela depois da nova tentativa: $fora" }
+          if (-not (Select-String -Path $log -SimpleMatch 'webview hidden retry: ok: popover on attempt 2' -Quiet)) { Falha "sem a linha da nova tentativa no window.log" }
+          if (-not (Test-Path $recebido)) { Falha "o receptor não recebeu envelope" }
+          $env_ = Get-Content $recebido -Raw
+          "--- recebido"; [regex]::Matches($env_, '"(message|level|webview_modules|window|attempt|compat_layer)":"[^"]*"') | ForEach-Object { $_.Value }
+          if ($env_ -notmatch 'webview hidden retry: ok') { Falha "o envelope não traz 'webview hidden retry: ok'" }
+          if ($env_ -notmatch '"level":"warning"') { Falha "o evento da nova tentativa não é warning" }
+          if ($env_ -notmatch '"webview_modules":"none"') { Falha "o envelope não traz webview_modules=none" }
+          if ($env_ -match [regex]::Escape($env:USERNAME)) { Falha "o envelope traz o nome do usuário" }
+          if ($env_ -match '"server_name"') { Falha "o envelope traz o hostname" }
+          "ok: a nova tentativa salvou a abertura, a popover ficou escondida e o relatório chegou"
+
+          "### (g) as três tentativas falham: crash com o 0x80070578 no relatório"
+          $recebido = "$env:RUNNER_TEMP\envelopes-janela-todas.txt"
+          $srv = Start-Process python -ArgumentList '-I', $receptor, '18787', $recebido -PassThru
+          Start-Sleep 2
+          $env:BORABOT_JANELA_TESTE = 'todas'
+          $p = Start-Process $exe -PassThru
+          if (-not $p.WaitForExit(60000)) { Parar; Stop-Process -Id $srv.Id -Force; Falha "com as três tentativas recusadas o app não saiu em 60 s (caixa aberta?)" }
+          Remove-Item Env:BORABOT_JANELA_TESTE, Env:BORABOT_SENTRY_DSN, Env:BORABOT_CRASH_SEM_CAIXA
+          Stop-Process -Id $srv.Id -Force
+          $codigo = '{0:X8}' -f $p.ExitCode
+          "exit 0x$codigo"
+          "--- window.log"; Get-Content $log -Tail 3
+          if ($codigo -ne 'C0000409') { Falha "exit 0x$codigo, esperado 0xC0000409" }
+          if (-not (Test-Path $recebido)) { Falha "o receptor não recebeu envelope" }
+          $env_ = Get-Content $recebido -Raw
+          if ($env_ -notmatch '0x80070578') { Falha "o relatório não traz o 0x80070578" }
+          if ($env_ -notmatch '"webview_modules":"none"') { Falha "o relatório não traz webview_modules=none" }
+          "ok: sem saída, o crash leva o 0x80070578 e a tag ao relatório"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

@@ -5,7 +5,7 @@
 // WEB_DIR=<destino>/web e monta só leitura o que o relatório lista em "montagens". README, seção
 // "Marca"; BORA_CHANGES.md explica o que fica de propósito.
 //
-//   bun marca/marca.mjs --origem /app --destino /out --nome "Bora.Bot" --url https://app.bora.bot [--cor '#rrggbb'] [--sem-tema] [--sem-rostos] [--sem-trilho] [--dry-run]
+//   bun marca/marca.mjs --origem /app --destino /out --nome "Bora.Bot" --url https://app.bora.bot [--cor '#rrggbb'] [--sem-tema] [--sem-rostos] [--sem-trilho] [--sem-mods] [--dry-run]
 //
 // Também roda em Node 22, sem dependências npm.
 //
@@ -65,6 +65,9 @@
 // - Trilho (--sem-trilho desliga): a coluna de workspaces à esquerda, como a do Slack, e o logo do workspace aberto na
 //   aba e no Dock do app do Mac: assets/bora-trilho-<hash>.js e .css ligados no fim do <body> do index.html, sem trocar
 //   o bundle. Detalhes em marca/trilho.mjs.
+// - Mods (--sem-mods desliga): os de marca/mods/ (o primeiro é a Loja na barra lateral) em assets/bora-mod-*, com um
+//   manifesto fechado no carregador assets/bora-mods-<hash>.js, ligado no fim do <body>; liga por workspace conforme
+//   /bora/mods.json. Detalhes em marca/mods.mjs.
 // - Computador da nuvem (marcarRunner): no runner/agentes-runner.mjs, o papel de parede e o botão do menu do XFCE em
 //   base64 viram os de marca/runner/ (marca/gerar-icones.sh), e os textos que a pessoa vê (RUNNER_TEXTOS) dizem o
 //   nome. O que é protocolo ou caminho ("agentes.chat secret v1", .agentes/, serviços do systemd) fica. Cada trecho
@@ -83,6 +86,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { brotliCompressSync, constants as zlib, gzipSync } from 'node:zlib';
 import { lerRostos, MARCA_ROSTOS, TRECHOS_ROSTOS } from './rostos.mjs';
 import { faltasTema, lerTema, ligarFolha, ligarTema, pendentesTema, riscarAncoras, TRECHOS_TEMA } from './tema.mjs';
+import { faltasMods, lerMods, MARCA_MODS, pendentesMods, riscarMods } from './mods.mjs';
 import { faltasTrilho, lerTrilho, ligarScript, MARCA_TRILHO, pendentesTrilho, riscarTrilho } from './trilho.mjs';
 
 export const IDIOMAS = ['en', 'pt-BR', 'es', 'fr', 'de', 'it', 'nl', 'ja', 'ko', 'zh-Hans', 'id', 'tr', 'pl', 'ru'];
@@ -1355,7 +1359,7 @@ function bundlesDeIdioma(arquivos) {
   return achados;
 }
 
-export async function marcar({ origem, destino, nome, url, cor, dryRun = false, servidor = SERVIDOR, tema = true, rostos = true, trilho = true }) {
+export async function marcar({ origem, destino, nome, url, cor, dryRun = false, servidor = SERVIDOR, tema = true, rostos = true, trilho = true, mods = true }) {
   validarNome(nome);
   url = validarUrl(url);
   cor = validarCor(cor);
@@ -1363,7 +1367,7 @@ export async function marcar({ origem, destino, nome, url, cor, dryRun = false, 
   const email = resolve(origem, EMAIL);
   const relatorio = {
     nome, url, cor, origem: resolve(origem), destino: destino && resolve(destino), dryRun,
-    arquivos: [], icones: [], idioma: [], cores: [], trechos: [], pacote: [], conectar: [], fundo: [], tarefas: [], apps: [], comprimidos: [], servidor: [], montagens: [], conectores: [], falhas: [], totais: {}, tema: null, rostos: null, trilho: null, renomeados: {}, mapas: null,
+    arquivos: [], icones: [], idioma: [], cores: [], trechos: [], pacote: [], conectar: [], fundo: [], tarefas: [], apps: [], comprimidos: [], servidor: [], montagens: [], conectores: [], falhas: [], totais: {}, tema: null, rostos: null, trilho: null, mods: null, renomeados: {}, mapas: null,
   };
   const falhar = (mensagem) => relatorio.falhas.push(mensagem);
   if (!dryRun && !destino) throw new Error('falta --destino (ou use --dry-run)');
@@ -1443,6 +1447,14 @@ export async function marcar({ origem, destino, nome, url, cor, dryRun = false, 
     const ancoras = Object.values(pendentesDoTrilho).reduce((total, conjunto) => total + conjunto.size, 0);
     relatorio.trilho = { script: trilhoNovo.script.arquivo, folha: trilhoNovo.folha.arquivo, ancoras, link: undefined };
   }
+  // Mods (marca/mods.mjs): o carregador com o manifesto, os arquivos de cada mod e as âncoras de cada um no dist.
+  const modsNovos = mods ? await lerMods() : undefined;
+  const pendentesDosMods = modsNovos && pendentesMods(modsNovos.mods);
+  if (modsNovos) {
+    for (const falta of modsNovos.faltas) falhar(`mods: ${falta}`);
+    const ancoras = [...pendentesDosMods.values()].reduce((total, p) => total + Object.values(p).reduce((soma, conjunto) => soma + conjunto.size, 0), 0);
+    relatorio.mods = { carregador: modsNovos.carregador.arquivo, nomes: modsNovos.mods.map((mod) => mod.nome), ancoras, link: undefined };
+  }
 
   for (const arquivo of arquivosWeb) {
     const bytes = await readFile(join(web, arquivo));
@@ -1467,6 +1479,7 @@ export async function marcar({ origem, destino, nome, url, cor, dryRun = false, 
     }
     if (pendentes && /\.(?:js|css)$/.test(posix)) riscarAncoras(pendentes, texto, posix.endsWith('.css'));
     if (pendentesDoTrilho && /\.(?:js|css)$/.test(posix)) riscarTrilho(pendentesDoTrilho, texto, posix.endsWith('.css'));
+    if (pendentesDosMods && /\.(?:js|css)$/.test(posix)) riscarMods(pendentesDosMods, texto, posix.endsWith('.css'));
     let novo = texto;
     const codigo = bundles.get(arquivo);
     if (codigo) {
@@ -1584,6 +1597,12 @@ export async function marcar({ origem, destino, nome, url, cor, dryRun = false, 
         novo = script.html;
         relatorio.trilho.link = script.estado;
       }
+      if (modsNovos && posix === 'index.html') {
+        const script = ligarScript(novo, modsNovos.carregador.arquivo, MARCA_MODS);
+        if (script.estado !== 'ligado') falhar(`web/index.html: mods não ligados (${script.estado}; esperado 1 </body>)`);
+        novo = script.html;
+        relatorio.mods.link = script.estado;
+      }
       const final = contarIdentificadores(novo);
       for (const chave of Object.keys(final)) if (final[chave] !== esperado[chave]) falhar(`web/${posix}: ${chave} ${esperado[chave]} esperados, ${final[chave]} no fim`);
       if (posix === 'index.html' && contar(novo, NOME)) falhar(`web/index.html: ${contar(novo, NOME)} "${NOME_UPSTREAM}" no fim (esperado 0)`);
@@ -1652,6 +1671,13 @@ export async function marcar({ origem, destino, nome, url, cor, dryRun = false, 
       saidaWeb.set(arquivo, { bytes, alterado: true });
     }
     for (const falta of faltasTrilho(pendentesDoTrilho)) falhar(`trilho: ${falta} não existe no dist (o upstream mudou? revise marca/trilho.css e marca/trilho.js)`);
+  }
+  if (modsNovos) {
+    for (const { arquivo, bytes } of [modsNovos.carregador, ...modsNovos.mods.flatMap((mod) => [mod.js, mod.css])]) {
+      if (arquivosWeb.includes(arquivo)) falhar(`web: ${arquivo} já existe no dist`);
+      saidaWeb.set(arquivo, { bytes, alterado: true });
+    }
+    for (const falta of faltasMods(pendentesDosMods)) falhar(`mods: ${falta} não existe no dist (o upstream mudou? revise marca/mods/)`);
   }
   // Conectores novos: cada ícone de marca/conectores/ em connectors/ do dist, que não pode já ter um com o nome.
   for (const icone of await listar(PASTA_CONECTORES)) {
@@ -1801,6 +1827,7 @@ export function formatarRelatorio(relatorio) {
   linhas.push(`  tema: ${relatorio.tema ? `${relatorio.tema.arquivo} ${relatorio.tema.link ?? 'não ligado'} no index.html, ${relatorio.tema.ancoras} âncoras do upstream conferidas` : 'desligado (--sem-tema)'}`);
   linhas.push(`  rostos: ${relatorio.rostos ? `${relatorio.rostos.arquivo} ${relatorio.rostos.link ?? 'não ligado'} no index.html, ${relatorio.rostos.imagens} imagens em /rostos/` : 'desligado (--sem-rostos)'}`);
   linhas.push(`  trilho: ${relatorio.trilho ? `${relatorio.trilho.script} e ${relatorio.trilho.folha} ${relatorio.trilho.link ?? 'não ligado'} no index.html, ${relatorio.trilho.ancoras} âncoras do upstream conferidas` : 'desligado (--sem-trilho)'}`);
+  linhas.push(`  mods: ${relatorio.mods ? `${relatorio.mods.carregador} ${relatorio.mods.link ?? 'não ligado'} no index.html com ${relatorio.mods.nomes.join(', ') || 'nenhum'}, ${relatorio.mods.ancoras} âncoras do upstream conferidas` : 'desligado (--sem-mods)'}`);
   for (const item of relatorio.servidor) linhas.push(`  servidor/${item.caminho}: sha256 ${item.sha256} conferido; ${item.porque}`);
   for (const item of relatorio.pacote) linhas.push(`  pacote ${item.idioma} ${item.chave}: ${item.achados}x`);
   for (const item of relatorio.conectar) linhas.push(`  conectar ${item.idioma} ${item.chave}: ${item.achados}x`);
@@ -1826,11 +1853,11 @@ export function formatarRelatorio(relatorio) {
 }
 
 function uso(mensagem) {
-  return `${mensagem ? `${mensagem}\n` : ''}uso: bun marca/marca.mjs --origem /app --destino /out --nome NOME --url https://host [--cor '#rrggbb'] [--sem-tema] [--sem-rostos] [--sem-trilho] [--dry-run]`;
+  return `${mensagem ? `${mensagem}\n` : ''}uso: bun marca/marca.mjs --origem /app --destino /out --nome NOME --url https://host [--cor '#rrggbb'] [--sem-tema] [--sem-rostos] [--sem-trilho] [--sem-mods] [--dry-run]`;
 }
 
 export function lerArgumentos(argv) {
-  const opcoes = { dryRun: false, tema: true, rostos: true, trilho: true };
+  const opcoes = { dryRun: false, tema: true, rostos: true, trilho: true, mods: true };
   const valores = { '--origem': 'origem', '--destino': 'destino', '--nome': 'nome', '--url': 'url', '--cor': 'cor' };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -1838,6 +1865,7 @@ export function lerArgumentos(argv) {
     else if (arg === '--sem-tema') opcoes.tema = false;
     else if (arg === '--sem-rostos') opcoes.rostos = false;
     else if (arg === '--sem-trilho') opcoes.trilho = false;
+    else if (arg === '--sem-mods') opcoes.mods = false;
     else if (valores[arg]) {
       if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new Error(uso(`${arg} sem valor`));
       opcoes[valores[arg]] = argv[++i];

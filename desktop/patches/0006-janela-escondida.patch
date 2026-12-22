@@ -1,0 +1,371 @@
+diff --git a/apps/desktop/src-tauri/src/crash.rs b/apps/desktop/src-tauri/src/crash.rs
+index 8641840..60d7014 100644
+--- a/apps/desktop/src-tauri/src/crash.rs
++++ b/apps/desktop/src-tauri/src/crash.rs
+@@ -107,7 +107,9 @@ pub fn install() {
+             }
+         }
+         if std::env::var_os(NO_BOX_VAR).is_none() {
+-            let hint = crate::diag::box_hint().or_else(|| crate::webview2::box_hint(&message));
++            let hint = crate::diag::box_hint()
++                .or_else(|| crate::webview2::box_hint(&message))
++                .or_else(|| crate::hidden_window::box_hint(&message));
+             show_box(&box_text(&message, code.as_deref(), dir.as_ref(), hint));
+         }
+     }));
+@@ -132,7 +134,11 @@ fn start_sentry(dsn: &str, version: &str) -> bool {
+         .default_integrations(false)
+         .add_integration(sentry::integrations::contexts::ContextIntegration::new())
+         .transport(move |_: &sentry::ClientOptions| transport.clone())
+-        .before_send(|event| Some(scrub(event)));
++        .before_send(|mut event| {
++            // The injected programs WebView2 may stumble on, as the process is when the event is made (hidden_window.rs).
++            event.tags.insert("webview_modules".into(), crate::hidden_window::modules_tag());
++            Some(scrub(event))
++        });
+     // Kept for the life of the process: dropping it would end the client.
+     std::mem::forget(sentry::init(options));
+     // Windows' compatibility mode as this opening found it (diag.rs): `none`, or the value.
+diff --git a/apps/desktop/src-tauri/src/hidden_window.rs b/apps/desktop/src-tauri/src/hidden_window.rs
+new file mode 100644
+index 0000000..731e239
+--- /dev/null
++++ b/apps/desktop/src-tauri/src/hidden_window.rs
+@@ -0,0 +1,253 @@
++//! Bora.Bot (modificado do agentes.chat): a window made hidden that WebView2 refuses. On some Windows computers a
++//! program injected into every process (Warsaw/Topaz OFD, the banks' security module; Avast's hook) makes WebView2 turn
++//! down the first web view of a window that was never shown: "failed to create webview: WebView2 error: ...
++//! HRESULT(0x80070578)" ("the window handle is invalid"), and the app stopped before any window (the popover is the
++//! first, made at start). Others saw the same and opened with the window shown while its web view is made
++//! (elripalda/RecompLauncher#1624: 6 of 6 with Warsaw; cjpais/Handy#2320: 8 of 8).
++//!
++//! So the windows made hidden (the popover, the notch) go through `build`: first as before, hidden; only on that error
++//! and only on Windows, again shown off the screen, without focus and out of the taskbar, then hidden with Tauri's own
++//! API (an outside ShowWindow would leave tao's `VISIBLE` flag behind, Handy#2320), and once more after a pause if the
++//! second one failed too. A failed attempt leaves nothing behind: Tauri registers the label only when the window
++//! was made, and the native window of the failed one is dropped (tauri `window/mod.rs` `build_internal`,
++//! tauri-runtime-wry `create_window`). Any other error goes back as before.
++//!
++//! The report (crash.rs) carries the injected programs this module knows, by name and never by path, read when the
++//! event is made: the `webview_modules` tag (`none` without one). An opening saved by a new attempt sends `webview
++//! hidden retry: ok` once (level warning). When every attempt fails, crash.rs's box names the program in the way.
++//!
++//! `BORABOT_JANELA_TESTE=primeira` fails the first attempt with the error, `todas` every attempt (CI).
++#![cfg_attr(not(target_os = "windows"), allow(dead_code))]
++
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::time::Duration;
++
++use tauri::{Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
++
++/// The HRESULT WebView2 answers with: ERROR_INVALID_WINDOW_HANDLE.
++const INVALID_WINDOW: &str = "0x80070578";
++const TEST_VAR: &str = "BORABOT_JANELA_TESTE";
++/// Far from every screen: where Windows puts a minimized window.
++const OFF_SCREEN: f64 = -32000.0;
++/// Attempts after the hidden one, and the pause before the last.
++const SHOWN_ATTEMPTS: u32 = 2;
++const LAST_PAUSE: Duration = Duration::from_millis(500);
++pub const RETRY_OK: &str = "webview hidden retry: ok";
++
++/// The injected modules this app knows, and the program each belongs to. Only these names are ever looked up.
++const KNOWN: &[(&str, &str)] = &[
++    ("wslbscr64.dll", "Warsaw"),
++    ("wslbscrwh64.dll", "Warsaw"),
++    ("wslbscr32.dll", "Warsaw"),
++    ("aswhook.dll", "Avast"),
++];
++
++static REPORTED: AtomicBool = AtomicBool::new(false);
++
++/// WebView2 refused the hidden window: the only error worth another attempt.
++pub fn retries(error: &str) -> bool {
++    error.to_ascii_lowercase().contains(INVALID_WINDOW)
++}
++
++/// The programs behind the known modules `loaded` says are in this process, each once, in the list's order.
++pub fn programs(loaded: impl Fn(&str) -> bool) -> Vec<&'static str> {
++    let mut found: Vec<&'static str> = Vec::new();
++    for (module, program) in KNOWN {
++        if !found.contains(program) && loaded(module) {
++            found.push(program);
++        }
++    }
++    found
++}
++
++/// The `webview_modules` tag: the programs, or `none`.
++pub fn tag_of(programs: &[&str]) -> String {
++    if programs.is_empty() { "none".into() } else { programs.join(",") }
++}
++
++/// The tag as this process is now.
++pub fn modules_tag() -> String {
++    tag_of(&programs(loaded))
++}
++
++#[cfg(target_os = "windows")]
++fn loaded(module: &str) -> bool {
++    use windows::core::PCWSTR;
++    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
++    let name: Vec<u16> = module.encode_utf16().chain(Some(0)).collect();
++    // Looks up a module already in the process; loads nothing.
++    unsafe { GetModuleHandleW(PCWSTR(name.as_ptr())) }.is_ok()
++}
++
++#[cfg(not(target_os = "windows"))]
++fn loaded(_: &str) -> bool {
++    false
++}
++
++const HINT_WARSAW: &str = "O Warsaw (o módulo de segurança do banco) está impedindo o Bora.Bot de abrir a janela. \
++     Abra o Bora.Bot de novo. Se continuar, fale com o suporte do Bora.Bot e informe o código abaixo: o Warsaw pode \
++     continuar ligado.";
++const HINT_AVAST: &str = "O Avast está impedindo o Bora.Bot de abrir a janela. Abra o Bora.Bot de novo. Se continuar, \
++     fale com o suporte do Bora.Bot e informe o código abaixo: o Avast pode continuar ligado.";
++const HINT_BOTH: &str = "O Warsaw (o módulo de segurança do banco) e o Avast estão impedindo o Bora.Bot de abrir a \
++     janela. Abra o Bora.Bot de novo. Se continuar, fale com o suporte do Bora.Bot e informe o código abaixo: os dois \
++     podem continuar ligados.";
++
++/// crash.rs's line when every attempt failed and a known program is in the process.
++pub fn box_hint(message: &str) -> Option<&'static str> {
++    hint_for(message, &programs(loaded))
++}
++
++fn hint_for(message: &str, programs: &[&str]) -> Option<&'static str> {
++    if !retries(message) {
++        return None;
++    }
++    match (programs.contains(&"Warsaw"), programs.contains(&"Avast")) {
++        (true, true) => Some(HINT_BOTH),
++        (true, false) => Some(HINT_WARSAW),
++        (false, true) => Some(HINT_AVAST),
++        (false, false) => None,
++    }
++}
++
++/// What `BORABOT_JANELA_TESTE` asks attempt `n` (0 = the hidden one) to do: fail with the error.
++fn test_fails(value: Option<&str>, attempt: u32) -> bool {
++    match value.map(str::trim) {
++        Some("primeira") => attempt == 0,
++        Some("todas") => true,
++        _ => false,
++    }
++}
++
++/// The window `make` describes, made hidden; on Windows, WebView2's refusal gets the attempts shown off the screen.
++pub fn build<'a, R, M>(
++    manager: &'a M,
++    make: impl Fn(&'a M) -> tauri::Result<WebviewWindowBuilder<'a, R, M>>,
++) -> tauri::Result<WebviewWindow<R>>
++where
++    R: Runtime,
++    M: Manager<R>,
++{
++    let test = std::env::var(TEST_VAR).ok();
++    let attempt = |n: u32| -> tauri::Result<WebviewWindow<R>> {
++        if cfg!(target_os = "windows") && test_fails(test.as_deref(), n) {
++            return Err(tauri::Error::Io(std::io::Error::other(format!(
++                "failed to create webview: WebView2 error: WindowsError(Error {{ code: HRESULT({INVALID_WINDOW}), \
++                 message: \"{TEST_VAR}\" }})"
++            ))));
++        }
++        let builder = make(manager)?;
++        if n == 0 {
++            return builder.build();
++        }
++        let window = builder
++            .visible(true)
++            .position(OFF_SCREEN, OFF_SCREEN)
++            .focused(false)
++            .skip_taskbar(true)
++            .build()?;
++        window.hide()?;
++        window.center()?;
++        Ok(window)
++    };
++    let mut result = attempt(0);
++    let mut n = 0;
++    while cfg!(target_os = "windows") && n < SHOWN_ATTEMPTS {
++        let Err(error) = &result else { break };
++        if !retries(&error.to_string()) {
++            break;
++        }
++        n += 1;
++        if n == SHOWN_ATTEMPTS {
++            std::thread::sleep(LAST_PAUSE);
++        }
++        result = attempt(n);
++    }
++    if let Ok(window) = &result {
++        if n > 0 {
++            saved(manager.app_handle(), window.label(), n);
++        }
++    }
++    result
++}
++
++/// An opening saved by a new attempt: its line in `window.log` and, once, the report.
++fn saved<R: Runtime>(app: &tauri::AppHandle<R>, label: &str, attempt: u32) {
++    let _ = app.path().app_log_dir().map(|dir| {
++        crate::health::write_line(
++            &dir,
++            &app.package_info().version.to_string(),
++            &format!("{RETRY_OK}: {label} on attempt {}", attempt + 1),
++        )
++    });
++    if REPORTED.swap(true, Ordering::SeqCst) {
++        return;
++    }
++    let label = label.to_string();
++    // Off the main thread: the report may wait on the network (crash.rs's 2 s).
++    std::thread::spawn(move || {
++        sentry::with_scope(
++            |scope| {
++                scope.set_tag("window", &label);
++                scope.set_tag("attempt", attempt + 1);
++            },
++            || sentry::capture_message(RETRY_OK, sentry::Level::Warning),
++        );
++    });
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    const CLIENT: &str = "Failed to setup app: runtime error: failed to create webview: WebView2 error: \
++        WindowsError(Error { code: HRESULT(0x80070578), message: \"O identificador da janela é inválido.\" })";
++
++    #[test]
++    fn only_the_invalid_window_error_gets_another_attempt() {
++        assert!(retries(CLIENT));
++        assert!(retries("HRESULT(0X80070578)"));
++        assert!(!retries("failed to create webview: WebView2 error: WindowsError(Error { code: HRESULT(0x80070005) })"));
++        assert!(!retries("Could not find the webview runtime"));
++        assert!(!retries("a window with label `popover` already exists"));
++    }
++
++    #[test]
++    fn known_modules_become_program_names_once() {
++        let only = |names: &'static [&'static str]| move |m: &str| names.contains(&m);
++        assert_eq!(programs(only(&[])), Vec::<&str>::new());
++        assert_eq!(programs(only(&["wslbscr64.dll", "wslbscrwh64.dll"])), vec!["Warsaw"]);
++        assert_eq!(programs(only(&["aswhook.dll"])), vec!["Avast"]);
++        assert_eq!(programs(only(&["aswhook.dll", "wslbscrwh64.dll"])), vec!["Warsaw", "Avast"]);
++        assert_eq!(programs(only(&["kernel32.dll", "C:\\Users\\maria\\x.dll"])), Vec::<&str>::new());
++    }
++
++    #[test]
++    fn the_tag_names_programs_never_paths() {
++        assert_eq!(tag_of(&[]), "none");
++        assert_eq!(tag_of(&["Warsaw", "Avast"]), "Warsaw,Avast");
++        assert!(KNOWN.iter().all(|(m, _)| !m.contains(['\\', '/', ':'])));
++    }
++
++    #[test]
++    fn the_box_names_the_program_and_never_says_to_turn_it_off() {
++        assert_eq!(hint_for(CLIENT, &["Warsaw"]), Some(HINT_WARSAW));
++        assert_eq!(hint_for(CLIENT, &["Avast"]), Some(HINT_AVAST));
++        assert_eq!(hint_for(CLIENT, &["Warsaw", "Avast"]), Some(HINT_BOTH));
++        assert_eq!(hint_for(CLIENT, &[]), None);
++        assert_eq!(hint_for("boom", &["Warsaw"]), None);
++        for hint in [HINT_WARSAW, HINT_AVAST, HINT_BOTH] {
++            let lower = hint.to_lowercase();
++            assert!(!lower.contains("deslig") && !lower.contains("desinstal") && !lower.contains("exce"), "{hint}");
++        }
++    }
++
++    #[test]
++    fn the_test_variable_fails_the_first_or_every_attempt() {
++        assert!(test_fails(Some("primeira"), 0));
++        assert!(!test_fails(Some("primeira"), 1));
++        assert!(test_fails(Some("todas"), 2));
++        assert!(!test_fails(None, 0));
++        assert!(!test_fails(Some("outra"), 0));
++    }
++}
+diff --git a/apps/desktop/src-tauri/src/lib.rs b/apps/desktop/src-tauri/src/lib.rs
+index ce904af..ca33091 100644
+--- a/apps/desktop/src-tauri/src/lib.rs
++++ b/apps/desktop/src-tauri/src/lib.rs
+@@ -25,6 +25,7 @@ mod discover;
+ mod dock;
+ mod graphics;
+ mod health;
++mod hidden_window;
+ mod host_sync;
+ mod local_server;
+ mod main_window;
+@@ -959,6 +960,12 @@ pub fn run() {
+             on_window_event(window, event)
+         })
+         .setup(move |app| {
++            // Bora.Bot (modificado do agentes.chat): the popover, made here and not by tauri.conf.json (`create:
++            // false`), before anything asks for it: WebView2 may refuse it hidden on Windows (hidden_window.rs).
++            hidden_window::build(&*app, |app| {
++                let config = app.config().app.windows.iter().find(|w| w.label == "popover").ok_or(tauri::Error::WindowNotFound)?;
++                tauri::WebviewWindowBuilder::from_config(app, config)
++            })?;
+             let handle = app.handle().clone();
+             health::start(&handle);
+             // Before the tray (it lists them).
+diff --git a/apps/desktop/src-tauri/src/notch.rs b/apps/desktop/src-tauri/src/notch.rs
+index 34afd03..8160e65 100644
+--- a/apps/desktop/src-tauri/src/notch.rs
++++ b/apps/desktop/src-tauri/src/notch.rs
+@@ -41,23 +41,25 @@ pub fn set_enabled(app: &AppHandle, on: bool) -> Result<(), String> {
+     if existing.is_some() {
+         return Ok(());
+     }
+-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
+-        .title("agentes.chat")
+-        .inner_size(400.0, 40.0)
+-        .visible(false)
+-        .decorations(false)
+-        .transparent(true)
+-        .shadow(false)
+-        .resizable(false)
+-        .maximizable(false)
+-        .minimizable(false)
+-        .always_on_top(true)
+-        .skip_taskbar(true)
+-        .focused(false)
+-        .accept_first_mouse(true)
+-        .visible_on_all_workspaces(true)
+-        .build()
+-        .map_err(|e| e.to_string())?;
++    // Bora.Bot (modificado do agentes.chat): made hidden, which WebView2 may refuse on Windows (hidden_window.rs).
++    let window = crate::hidden_window::build(app, |app| {
++        Ok(WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
++            .title("agentes.chat")
++            .inner_size(400.0, 40.0)
++            .visible(false)
++            .decorations(false)
++            .transparent(true)
++            .shadow(false)
++            .resizable(false)
++            .maximizable(false)
++            .minimizable(false)
++            .always_on_top(true)
++            .skip_taskbar(true)
++            .focused(false)
++            .accept_first_mouse(true)
++            .visible_on_all_workspaces(true))
++    })
++    .map_err(|e| e.to_string())?;
+     on_main(app, move |_| {
+         #[cfg(target_os = "macos")]
+         if let Ok(ns) = window.ns_window() {
+diff --git a/apps/desktop/src-tauri/tauri.conf.json b/apps/desktop/src-tauri/tauri.conf.json
+index f047635..13d9cd1 100644
+--- a/apps/desktop/src-tauri/tauri.conf.json
++++ b/apps/desktop/src-tauri/tauri.conf.json
+@@ -15,6 +15,7 @@
+     "windows": [
+       {
+         "label": "popover",
++        "create": false,
+         "url": "index.html",
+         "title": "agentes.chat",
+         "width": 380,
